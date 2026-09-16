@@ -3,6 +3,7 @@ use crate::error::{HostError, Result};
 use crate::machine::RamSize;
 use crate::machine::{MachineProfile, TranspilerDecoderConfig};
 use crate::receipt::Receipt;
+use field::baby_bear::base::BabyBearField;
 use riscv_transpiler::abstractions::non_determinism::QuasiUARTSource;
 use riscv_transpiler::common_constants::{
     rom::ROM_SECOND_WORD_BITS, INITIAL_TIMESTAMP, TIMESTAMP_STEP,
@@ -10,10 +11,10 @@ use riscv_transpiler::common_constants::{
 use riscv_transpiler::cycle::CycleMarkerHooks;
 use riscv_transpiler::ir::DecodingOptions;
 #[cfg(target_arch = "x86_64")]
-use riscv_transpiler::jit::JittedCode;
+use riscv_transpiler::jit::{DefaultContextImpl, JittedCode};
 use riscv_transpiler::vm::{
-    DelegationsCounters, FlamegraphConfig as VmFlamegraphConfig, RamWithRomRegion, SimpleTape,
-    State, VmFlamegraphProfiler, VM,
+    DelegationsCounters, FlamegraphConfig as VmFlamegraphConfig, NonDeterminismCSRSource,
+    RamWithRomRegion, SimpleTape, State, VmFlamegraphProfiler, VM,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -163,24 +164,41 @@ pub struct TranspilerRunner {
 
 impl Runner for TranspilerRunner {
     fn run(&self, input_words: &[u32]) -> Result<ExecutionResult> {
-        if self.flamegraph.is_some() {
-            return self.run_without_jit_with_flamegraph(input_words);
-        }
-
-        if self.use_jit {
-            return self.run_with_jit(input_words);
-        }
-
-        self.run_without_jit(input_words)
+        self.run_with_source(QuasiUARTSource::new_with_reads(input_words.to_vec()))
     }
 }
 
 impl TranspilerRunner {
+    /// Execute the program against an arbitrary non-determinism source instead
+    /// of a pre-recorded word stream.
+    ///
+    /// This intentionally exposes the `riscv_transpiler` non-determinism trait
+    /// (re-exported as [`crate::raw::NonDeterminismCSRSource`]) and is not
+    /// covered by Airbender Platform's stability guarantees. It is meant for
+    /// hosts whose oracle answers guest queries on the fly (for example while
+    /// recording the word stream a later proving run replays).
+    pub fn run_with_source<ND: NonDeterminismCSRSource>(
+        &self,
+        mut source: ND,
+    ) -> Result<ExecutionResult> {
+        if self.flamegraph.is_some() {
+            return self.run_without_jit_with_flamegraph(&mut source);
+        }
+
+        if self.use_jit {
+            return self.run_with_jit(&mut source);
+        }
+
+        self.run_without_jit_internal(&mut source, None)
+    }
+
     #[cfg(target_arch = "x86_64")]
-    fn run_with_jit(&self, input_words: &[u32]) -> Result<ExecutionResult> {
+    fn run_with_jit<ND: NonDeterminismCSRSource>(
+        &self,
+        non_determinism_source: &mut ND,
+    ) -> Result<ExecutionResult> {
         let bin_words = read_u32_words(&self.app_bin_path)?;
         let text_words = read_u32_words(&self.app_text_path)?;
-        let mut non_determinism_source = QuasiUARTSource::new_with_reads(input_words.to_vec());
 
         let cycles_bound = match u32::try_from(self.cycles) {
             Ok(value) => Some(value),
@@ -193,9 +211,9 @@ impl TranspilerRunner {
             }
         };
 
-        let (state, _memory) = JittedCode::run_alternative_simulator(
+        let (state, _memory) = JittedCode::<DefaultContextImpl<ND>>::run_alternative_simulator(
             &text_words,
-            &mut non_determinism_source,
+            non_determinism_source,
             &bin_words,
             cycles_bound,
             self.ram_size.to_jit(),
@@ -203,7 +221,7 @@ impl TranspilerRunner {
         let cycles_executed = ((state.timestamp - INITIAL_TIMESTAMP) / TIMESTAMP_STEP) as usize;
 
         Ok(ExecutionResult {
-            receipt: Receipt::from_registers(state.registers),
+            receipt: Receipt::from_registers(state.materialized_registers()),
             cycles_executed,
             reached_end: true,
             cycle_markers: None,
@@ -211,17 +229,19 @@ impl TranspilerRunner {
     }
 
     #[cfg(not(target_arch = "x86_64"))]
-    fn run_with_jit(&self, _input_words: &[u32]) -> Result<ExecutionResult> {
+    fn run_with_jit<ND: NonDeterminismCSRSource>(
+        &self,
+        _non_determinism_source: &mut ND,
+    ) -> Result<ExecutionResult> {
         Err(HostError::Transpiler(
             "JIT execution is only available on x86_64 targets".to_string(),
         ))
     }
 
-    fn run_without_jit(&self, input_words: &[u32]) -> Result<ExecutionResult> {
-        self.run_without_jit_internal(input_words, None)
-    }
-
-    fn run_without_jit_with_flamegraph(&self, input_words: &[u32]) -> Result<ExecutionResult> {
+    fn run_without_jit_with_flamegraph<ND: NonDeterminismCSRSource>(
+        &self,
+        non_determinism_source: &mut ND,
+    ) -> Result<ExecutionResult> {
         let flamegraph = self
             .flamegraph
             .as_ref()
@@ -238,12 +258,12 @@ impl TranspilerRunner {
             HostError::Transpiler(format!("failed to initialize flamegraph profiler: {err}"))
         })?;
 
-        self.run_without_jit_internal(input_words, Some(&mut profiler))
+        self.run_without_jit_internal(non_determinism_source, Some(&mut profiler))
     }
 
-    fn run_without_jit_internal(
+    fn run_without_jit_internal<ND: NonDeterminismCSRSource>(
         &self,
-        input_words: &[u32],
+        non_determinism_source: &mut ND,
         profiler: Option<&mut VmFlamegraphProfiler>,
     ) -> Result<ExecutionResult> {
         let bin_words = read_u32_words(&self.app_bin_path)?;
@@ -255,7 +275,6 @@ impl TranspilerRunner {
             self.ram_size.to_jit().ram_size(),
         );
         let mut state = State::initial_with_counters(DelegationsCounters::default());
-        let mut non_determinism_source = QuasiUARTSource::new_with_reads(input_words.to_vec());
 
         let (reached_end, cycle_markers) = CycleMarkerHooks::with(|| match profiler {
             Some(profiler) => {
@@ -263,13 +282,14 @@ impl TranspilerRunner {
                     _,
                     _,
                     _,
+                    BabyBearField,
                 >(
                     &mut state,
                     &mut ram,
                     &mut (),
                     &instruction_tape,
                     self.cycles,
-                    &mut non_determinism_source,
+                    non_determinism_source,
                     profiler,
                 )
                 .map_err(|err| {
@@ -277,13 +297,18 @@ impl TranspilerRunner {
                 })
             }
             None => Ok(
-                VM::<DelegationsCounters, CycleMarkerHooks>::run_basic_unrolled::<_, _, _>(
+                VM::<DelegationsCounters, CycleMarkerHooks>::run_basic_unrolled::<
+                    _,
+                    _,
+                    _,
+                    BabyBearField,
+                >(
                     &mut state,
                     &mut ram,
                     &mut (),
                     &instruction_tape,
                     self.cycles,
-                    &mut non_determinism_source,
+                    non_determinism_source,
                 ),
             ),
         });
