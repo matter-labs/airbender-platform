@@ -123,7 +123,7 @@ impl<'a, O: MemoryOracle> G2SlopeHints<'a, O> {
     }
 
     fn chain(&mut self, slopes: usize) -> Option<HintedChain<'_, 'a, O>> {
-        self.remaining_words -= 1;
+        self.consume(1);
         let present: bool =
             read_hint_answer(self.oracle).expect("the hint response has the flag of the chain");
         if !present {
@@ -136,8 +136,16 @@ impl<'a, O: MemoryOracle> G2SlopeHints<'a, O> {
         })
     }
 
+    /// Counts `words` of the answer as read
+    fn consume(&mut self, words: usize) {
+        self.remaining_words = self
+            .remaining_words
+            .checked_sub(words)
+            .expect("the chains are within the answer");
+    }
+
     fn skip(&mut self, words: usize) {
-        self.remaining_words -= words;
+        self.consume(words);
         // two at a time: one advice word on the packed transport
         for _ in 0..words / 2 {
             self.oracle
@@ -155,11 +163,26 @@ impl<'a, O: MemoryOracle> G2SlopeHints<'a, O> {
 #[cfg(any(feature = "hinted_operations", test))]
 impl<O: MemoryOracle> Drop for G2SlopeHints<'_, O> {
     fn drop(&mut self) {
+        if unwinding() {
+            return;
+        }
         self.skip(self.remaining_words);
         self.oracle
             .finish_query()
             .expect("the hint answer has no excess data");
     }
+}
+
+/// Whether a panic (a failed hint check) is unwinding: the drops then leave the abandoned answer
+/// unread, since a second panic while unwinding aborts. Known only in this crate's tests, the
+/// one `std` build; elsewhere a native unwind still reads on (on the guest a panic stops
+/// execution). On an error return the drops read the rest, so the next query stays in sync.
+#[cfg(any(feature = "hinted_operations", test))]
+fn unwinding() -> bool {
+    #[cfg(test)]
+    return std::thread::panicking();
+    #[cfg(not(test))]
+    false
 }
 
 /// The hints of one chain, in the chain's order
@@ -181,7 +204,7 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bn254::Fq2> for HintedCh
         // with a zero denominator a zero numerator would pass any quotient
         assert!(!fraction[1].is_zero(), "the denominator is not zero");
         self.remaining -= 1;
-        self.hints.remaining_words -= FQ2_HINT_WORDS;
+        self.hints.consume(FQ2_HINT_WORDS);
         let quotient = <crate::bn254::Fq2 as HintAnswer>::read(self.hints.oracle, quotient)
             .expect("the hint is a canonical field element");
         assert!(
@@ -196,6 +219,9 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bn254::Fq2> for HintedCh
 impl<O: MemoryOracle> Drop for HintedChain<'_, '_, O> {
     /// The rest of an abandoned chain is skipped
     fn drop(&mut self) {
+        if unwinding() {
+            return;
+        }
         self.hints.skip(self.remaining * FQ2_HINT_WORDS);
     }
 }
