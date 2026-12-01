@@ -49,9 +49,9 @@ macro_rules! hasher_bindings {
         /// # Safety
         /// See the crate-level contract.
         pub unsafe extern "C" fn $update(state: *mut KeccakState, data: *const u8, len: usize) {
-            let data = input(data, len);
-            check_disjoint(state, data.as_ptr(), data.len());
-            (*core::<$sha3>(state)).update(data);
+            // before the slice exists: overlapping bytes may be uninitialized padding of the state
+            check_disjoint(state, data, len);
+            (*core::<$sha3>(state)).update(input(data, len));
         }
 
         #[no_mangle]

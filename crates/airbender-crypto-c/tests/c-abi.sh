@@ -17,8 +17,9 @@ for language in c c++; do
     if (ulimit -c 0; "$scratch/abi" --null) >"$scratch/panic.log" 2>&1; then
         echo 'Null pointer contract did not abort'; exit 1
     fi
-    if (ulimit -c 0; "$scratch/abi" --overlap) >"$scratch/panic.log" 2>&1; then
-        echo 'Hasher state overlap did not abort'; exit 1
+    if (ulimit -c 0; "$scratch/abi" --overlap) >"$scratch/panic.log" 2>&1 \
+        || ! grep -q 'the hasher state overlaps another operand' "$scratch/panic.log"; then
+        cat "$scratch/panic.log"; echo 'Hasher state overlap did not abort on its check'; exit 1
     fi
     echo "$standard ABI, null-pointer and overlap aborts passed"
 done
