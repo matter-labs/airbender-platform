@@ -36,9 +36,11 @@ pub const G1_SERIALIZATION_LEN: usize = FIELD_ELEMENT_SERIALIZATION_LEN * 2;
 /// The size of the EIP-2537 encoding of a G2 point
 pub const G2_SERIALIZATION_LEN: usize = FIELD_EXT_ELEMENT_SERIALIZATION_LEN * 2;
 
-/// The errors of the endpoints (the caller checks the input size)
+/// The errors of the endpoints (the caller checks that the input is a whole number of pairs)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bls12Error {
+    /// No pairs: an error for the MSMs and the pairing check (EIP-2537)
+    EmptyInput,
     /// A G1 point is not a canonical encoding of a point of the curve
     InvalidG1Point,
     /// A G2 point is not a canonical encoding of a point of the curve
