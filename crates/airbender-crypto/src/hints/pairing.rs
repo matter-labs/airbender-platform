@@ -518,6 +518,22 @@ mod tests {
         }
     }
 
+    /// 0/0 fails in a chain, and the drops do not read the truncated rest of the answer while
+    /// that panic unwinds (a second panic would abort the test)
+    #[test]
+    #[should_panic(expected = "the denominator is not zero")]
+    fn a_zero_denominator_is_rejected_without_reading_on() {
+        let q = bn254_g2(7);
+        let (_, tape) = record_hints(|recorder| take_slopes(recorder, &q, ALL));
+        // the flag of the membership test chain and its first slope only
+        let mut guest = TapeOracle::new(tape.into_iter().take(1 + FQ2_HINT_WORDS));
+        let mut hints = bn254_g2_pairing_slopes(&mut guest, &q);
+        let mut chain = hints
+            .subgroup_chain()
+            .expect("the chain of a subgroup point");
+        chain.divide(&mut [bn254::Fq2::zero(); 2], &mut MaybeUninit::uninit());
+    }
+
     #[test]
     #[should_panic(expected = "the field division hint is wrong")]
     fn wrong_slope_is_rejected() {
