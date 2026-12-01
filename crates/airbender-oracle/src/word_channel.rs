@@ -8,6 +8,13 @@ use core::mem::MaybeUninit;
 #[cfg(not(target_arch = "riscv32"))]
 use core::sync::atomic::{compiler_fence, Ordering};
 
+/// A compiler barrier for memory: an empty asm that may access any escaped memory
+#[inline(always)]
+fn memory_barrier() {
+    // SAFETY: an empty asm has no effect
+    unsafe { core::arch::asm!("", options(nostack, preserves_flags)) }
+}
+
 /// Word-level channel to the oracle: on the proving target, the non-determinism CSR.
 pub trait WordChannel {
     fn write_word(&mut self, word: usize);
@@ -102,15 +109,15 @@ fn send_query_words<C: WordChannel>(channel: &mut C, query_id: u32, input_word: 
     // The input word may be the address of the input, which the oracle reads as soon as it
     // receives the word, while for the compiler the channel write (a `nomem` CSR asm) reads no
     // memory: without a barrier, the stores that fill the input, or the address array of a
-    // composite input, are dead and get removed. `black_box(())` is an empty asm that may read
-    // any exposed memory, so these stores happen before it, and the channel write, an asm with
-    // side effects too, stays after it. Being zero-sized, the argument is not spilled: no
-    // instruction is emitted.
-    core::hint::black_box(());
+    // composite input, are dead and get removed. An empty asm without `nomem` may read and
+    // write any memory whose address escaped (the address in `input_word` did), so these
+    // stores happen before it, and the channel write, an asm with side effects too, stays
+    // after it. It emits no instruction. (`black_box` is documented as best effort only.)
+    memory_barrier();
     channel.write_word(input_word);
     // Later stores (e.g. to the input's stack slot, reused once the input is dead) must stay
     // after the write of the address.
-    core::hint::black_box(());
+    memory_barrier();
 }
 
 /// A channel word is a `u32` on the proving target, where the conversion compiles to nothing
