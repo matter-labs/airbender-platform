@@ -36,7 +36,7 @@ pub fn parse_scalar(input: &[u8; 32]) -> Result<KzgScalar, ()> {
 }
 
 /// The point of the compressed ZCash/arkworks encoding `input`, checked to be in the subgroup.
-/// A longer slice is decoded from its first 48 bytes; a shorter one is an error.
+/// A slice of any length but 48 is an error.
 // The callers map the failure to their own error
 #[allow(clippy::result_unit_err)]
 pub fn parse_g1_compressed(input: &[u8]) -> Result<crate::bls12_381::G1Affine, ()> {

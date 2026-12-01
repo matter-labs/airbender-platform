@@ -17,7 +17,8 @@ no Rust behind them.
   has alignment 32 and `airbender_keccak_state` 256, as their delegations require.
 - Pointers must be non-null, aligned and valid for the declared sizes, also for empty inputs.
   The one exception is the size query `airbender_crypto_record_end(NULL, 0)`. Violations
-  abort (native) or fail execution (RV32). Inputs may overlap outputs.
+  abort (native) or fail execution (RV32). Inputs may overlap outputs, except that a hasher
+  state must not overlap the data of `update` or the digest of `finalize_reset`.
 - Malformed inputs return `ZKVM_EFAIL` and leave every output byte unchanged. A well-formed
   signature or pairing that does not verify returns `ZKVM_EOK` with `false`.
 - Integers and coordinates are big-endian; infinity is all-zero x/y. BN254 Fp2 is
@@ -37,6 +38,9 @@ no Rust behind them.
   0 to 3, not Ethereum's `v`, and recovery returns x || y without the `0x04` prefix. ECDSA
   verification accepts both s forms.
 - An empty BN254 pairing is true; an empty BLS12-381 MSM or pairing fails (EIP-2537).
+- `zkvm_kzg_point_eval` has the standard's signature, which has no versioned hash: it checks
+  the proof only. A caller implementing the EIP-4844 precompile must check that the versioned
+  hash is `0x01 || sha256(commitment)[1..]` and fail the call unless the proof verifies.
 - `zkvm_modexp` writes exactly `mod_len` bytes, left-padded. A declared length over 1024
   bytes, leading zeroes included, returns `ZKVM_EFAIL` on the lengths alone (EIP-7823), before
   the operands are read.
@@ -101,7 +105,8 @@ guest, which `--gc-sections` reduces to what the exports reach (about 1 MB of co
 
 `build-stable.sh` builds the same archives with a stable toolchain (`TOOLCHAIN`, default
 1.99.1) instead of the pinned nightly, with `RUSTC_BOOTSTRAP=1` for the crates' nightly
-features; `native`, `rv32` or nothing for both.
+features; `native`, `rv32` or nothing for both. The tests run on the pinned nightly only, so an
+archive from another compiler is untested.
 
 ## Tests
 

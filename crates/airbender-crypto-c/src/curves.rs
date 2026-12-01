@@ -227,6 +227,8 @@ pub unsafe extern "C" fn zkvm_bls12_map_fp2_to_g2(
 }
 
 #[no_mangle]
+/// The KZG proof check of the EIP-4844 point evaluation, without its versioned hash check: the
+/// standard's signature has no hash, so the caller checks it (see README.md).
 /// # Safety
 /// See the crate-level contract.
 pub unsafe extern "C" fn zkvm_kzg_point_eval(

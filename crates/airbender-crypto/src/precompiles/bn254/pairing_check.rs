@@ -27,7 +27,8 @@ const MILLER_LOOP_CHUNK: usize = 2;
 
 /// Whether the product of the pairings of the first `num_pairs` pairs of `src` is the identity.
 /// A pair is 192 bytes, big-endian: G1 `x, y`, then G2 `x, y` with the imaginary part first; all
-/// zeroes is the point at infinity, and `src` is read as if zero-padded. Fails unless every
+/// zeroes is the point at infinity, and `src` is read as if zero-padded (EIP-197 fails a
+/// length that is not a multiple of 192: the caller checks it). Fails unless every
 /// coordinate is canonical, every point is on its curve and every G2 point is in the subgroup;
 /// more than [`MAX_BN254_PAIRS`] pairs fail before anything is parsed.
 ///
