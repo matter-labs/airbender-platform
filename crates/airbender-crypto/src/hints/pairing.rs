@@ -172,6 +172,8 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bn254::Fq2> for HintedCh
         quotient: &'q mut MaybeUninit<crate::bn254::Fq2>,
     ) -> &'q mut crate::bn254::Fq2 {
         assert!(self.remaining > 0, "the chain is longer than its hints");
+        // with a zero denominator a zero numerator would pass any quotient
+        assert!(!fraction[1].is_zero(), "the denominator is not zero");
         self.remaining -= 1;
         self.hints.remaining_words -= FQ2_HINT_WORDS;
         let quotient = <crate::bn254::Fq2 as HintAnswer>::read(self.hints.oracle, quotient)

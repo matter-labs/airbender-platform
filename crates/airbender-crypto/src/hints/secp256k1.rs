@@ -464,6 +464,8 @@ impl<'a, O: MemoryOracle> crate::secp256k1::hooks::Secp256k1Hooks
         fraction: &mut [FieldElement; 2],
         quotient: &'q mut MaybeUninit<FieldElement>,
     ) -> &'q mut FieldElement {
+        // with a zero denominator a zero numerator would pass any quotient
+        assert!(!fraction[1].is_zero(), "the denominator is not zero");
         // SAFETY: `[FieldElement; 2]` is the operand type of the division
         unsafe {
             send_field_hint_query(
@@ -479,8 +481,8 @@ impl<'a, O: MemoryOracle> crate::secp256k1::hooks::Secp256k1Hooks
             .finish_query()
             .expect("the hint answer has no excess data");
 
-        // quotient * denominator == numerator: the denominator is non-zero (the caller's
-        // obligation), so only the quotient passes. The fraction is ours to overwrite.
+        // quotient * denominator == numerator for a non-zero denominator: only the quotient
+        // passes. The fraction is ours to overwrite.
         let [numerator, denominator] = fraction;
         denominator.mul_in_place(quotient);
         denominator.sub_in_place(numerator);
@@ -779,6 +781,15 @@ mod tests {
     fn wrong_fe_quotient_is_rejected() {
         let mut oracle = lying_oracle(&[FieldHintOp::Secp256k1BaseFieldDivision]);
         let mut fraction = [seven(), FieldElement::ONE];
+        Secp256k1HooksWithOracle::new(&mut oracle)
+            .fe_divide(&mut fraction, &mut MaybeUninit::uninit());
+    }
+
+    #[test]
+    #[should_panic(expected = "the denominator is not zero")]
+    fn fe_zero_by_zero_is_rejected() {
+        let mut oracle = lying_oracle(&[FieldHintOp::Secp256k1BaseFieldDivision]);
+        let mut fraction = [FieldElement::ZERO, FieldElement::ZERO];
         Secp256k1HooksWithOracle::new(&mut oracle)
             .fe_divide(&mut fraction, &mut MaybeUninit::uninit());
     }
