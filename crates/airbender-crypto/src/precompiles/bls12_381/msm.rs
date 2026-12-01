@@ -157,8 +157,7 @@ fn msm<G: CurveGroup, const BUCKETS: usize>(bases: &[G::Affine], bigints: &mut [
 /// The G1 MSM of `input`: each pair is the EIP-2537 encoding of a G1 point and a big-endian
 /// 256-bit scalar (not reduced). Fails unless every point is canonical, on the curve and in the
 /// subgroup, checked pair by pair while parsing; more than [`MAX_BLS12_381_G1_MSM_PAIRS`] pairs
-/// fail before anything is parsed. `input` must not be empty (with an oracle, an empty input
-/// panics).
+/// fail before anything is parsed, and so does an empty input.
 ///
 /// With an oracle, the subgroup checks take checked hinted divisions; one or two pairs use a
 /// joint affine double-and-add with hinted divisions, more the projective `msm` and a hinted
@@ -172,6 +171,9 @@ pub fn bls12_381_g1_msm<O: MemoryOracle>(
     // A transaction has at most 2^24 gas (EIP-7825) and a pair costs 12000 gas at the largest
     // discount, 519/1000 from 128 pairs on (EIP-2537), so it can pay for
     // 2^24 / (12000 * 519 / 1000) = 2693 pairs: the buffers' capacity.
+    if input.len() == 0 {
+        return Err(Bls12Error::EmptyInput);
+    }
     if input.len() > MAX_BLS12_381_G1_MSM_PAIRS {
         return Err(Bls12Error::TooManyPairs);
     }
@@ -226,9 +228,8 @@ pub fn bls12_381_g1_msm<O: MemoryOracle>(
     })
 }
 
-/// The G2 MSM of `input`, as [`bls12_381_g1_msm`], except that an empty input gives the point at
-/// infinity without hints, and with an oracle any number of pairs takes the projective `msm` and
-/// a hinted inverse. The stack buffers hold [`MAX_BLS12_381_G2_MSM_PAIRS`] pairs; more fail
+/// The G2 MSM of `input`, as [`bls12_381_g1_msm`], except that with an oracle any number of pairs
+/// takes the projective `msm` and a hinted inverse. The stack buffers hold [`MAX_BLS12_381_G2_MSM_PAIRS`] pairs; more fail
 /// before anything is parsed.
 pub fn bls12_381_g2_msm<O: MemoryOracle>(
     input: impl IntoIterator<Item = [u8; G2_MSM_PAIR_LEN], IntoIter: ExactSizeIterator>,
@@ -238,6 +239,9 @@ pub fn bls12_381_g2_msm<O: MemoryOracle>(
     // A transaction has at most 2^24 gas (EIP-7825) and a pair costs 22500 gas at the largest
     // discount, 524/1000 from 128 pairs on (EIP-2537), so it can pay for
     // 2^24 / (22500 * 524 / 1000) = 1423 pairs: the buffers' capacity.
+    if input.len() == 0 {
+        return Err(Bls12Error::EmptyInput);
+    }
     if input.len() > MAX_BLS12_381_G2_MSM_PAIRS {
         return Err(Bls12Error::TooManyPairs);
     }
@@ -319,6 +323,32 @@ mod tests {
         assert_eq!(
             bls12_381_g2_msm(infinities, None::<&mut NoHints>),
             Ok(G2Affine::identity())
+        );
+    }
+
+    /// An empty input fails on both paths without a query (EIP-2537)
+    #[test]
+    fn empty_input_fails() {
+        let empty = core::iter::empty::<[u8; G1_MSM_PAIR_LEN]>();
+        assert_eq!(
+            bls12_381_g1_msm(empty.clone(), None::<&mut NoHints>),
+            Err(Bls12Error::EmptyInput)
+        );
+        let (hinted, tape) = record_hints(|oracle| bls12_381_g1_msm(empty.clone(), Some(oracle)));
+        assert_eq!(
+            (hinted, tape.is_empty()),
+            (Err(Bls12Error::EmptyInput), true)
+        );
+
+        let empty = core::iter::empty::<[u8; G2_MSM_PAIR_LEN]>();
+        assert_eq!(
+            bls12_381_g2_msm(empty.clone(), None::<&mut NoHints>),
+            Err(Bls12Error::EmptyInput)
+        );
+        let (hinted, tape) = record_hints(|oracle| bls12_381_g2_msm(empty.clone(), Some(oracle)));
+        assert_eq!(
+            (hinted, tape.is_empty()),
+            (Err(Bls12Error::EmptyInput), true)
         );
     }
 

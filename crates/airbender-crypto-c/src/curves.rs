@@ -117,21 +117,17 @@ pub unsafe extern "C" fn zkvm_bls12_g2_add(
     })
 }
 
-/// The EIP-2537 MSM input of compact `(point, scalar)` pairs, widened one pair at a time; `None`
-/// for none, which EIP-2537 rejects
+/// The EIP-2537 MSM input of compact `(point, scalar)` pairs, widened one pair at a time
 fn msm_input<const P: usize, const Q: usize, const N: usize>(
     pairs: &[Pair<P, 32>],
-) -> Option<impl ExactSizeIterator<Item = [u8; N]> + '_> {
+) -> impl ExactSizeIterator<Item = [u8; N]> + '_ {
     const { assert!(N == Q + 32) };
-    if pairs.is_empty() {
-        return None;
-    }
-    Some(pairs.iter().map(|pair| {
+    pairs.iter().map(|pair| {
         let mut bytes = [0; N];
         bytes[..Q].copy_from_slice(&eip2537::<P, Q>(&pair.first.data));
         bytes[Q..].copy_from_slice(&pair.second.data);
         bytes
-    }))
+    })
 }
 
 #[no_mangle]
@@ -149,7 +145,7 @@ pub unsafe extern "C" fn zkvm_bls12_g1_msm(
         if num_pairs > MAX_BLS12_381_G1_MSM_PAIRS {
             return None;
         }
-        let input = msm_input::<96, 128, 160>(input(pairs, num_pairs))?;
+        let input = msm_input::<96, 128, 160>(input(pairs, num_pairs));
         let sum = with_active_oracle(|oracle| precompiles::bls12_381_g1_msm(input, oracle));
         sum.ok().map(bls_out1)
     })
@@ -170,7 +166,7 @@ pub unsafe extern "C" fn zkvm_bls12_g2_msm(
         if num_pairs > MAX_BLS12_381_G2_MSM_PAIRS {
             return None;
         }
-        let input = msm_input::<192, 256, 288>(input(pairs, num_pairs))?;
+        let input = msm_input::<192, 256, 288>(input(pairs, num_pairs));
         let sum = with_active_oracle(|oracle| precompiles::bls12_381_g2_msm(input, oracle));
         sum.ok().map(bls_out2)
     })
@@ -191,13 +187,8 @@ pub unsafe extern "C" fn zkvm_bls12_pairing(
         if num_pairs > MAX_BLS12_381_PAIRS {
             return None;
         }
-        let pairs = input(pairs, num_pairs);
-        // EIP-2537 rejects an empty input; the endpoint leaves it to its caller
-        if pairs.is_empty() {
-            return None;
-        }
         // widened to the EIP-2537 encoding one pair at a time
-        let input = pairs.iter().map(|pair| {
+        let input = input(pairs, num_pairs).iter().map(|pair| {
             let mut bytes = [0; 384];
             bytes[..128].copy_from_slice(&eip2537::<96, 128>(&pair.first.data));
             bytes[128..].copy_from_slice(&eip2537::<192, 256>(&pair.second.data));

@@ -16,8 +16,8 @@ pub const BLS12_381_PAIR_LEN: usize = G1_SERIALIZATION_LEN + G2_SERIALIZATION_LE
 
 /// Whether the product of the pairings of the pairs of `input` (the EIP-2537 encoding of a G1
 /// and a G2 point each) is the identity. Fails unless every point is canonical, on its curve and
-/// in the subgroup, checked point by point while parsing; more than [`MAX_BLS12_381_PAIRS`]
-/// pairs fail before anything is parsed.
+/// in the subgroup, checked point by point while parsing; an empty input and more than
+/// [`MAX_BLS12_381_PAIRS`] pairs fail before anything is parsed.
 ///
 /// With an oracle, the subgroup checks take checked hinted divisions, and the final
 /// exponentiation is replaced by a residue witness check or a checked hinted inverse. A wrong
@@ -30,6 +30,9 @@ pub fn bls12_381_pairing_check<O: MemoryOracle>(
     let input = input.into_iter();
     // A transaction has at most 2^24 gas (EIP-7825) and a check costs 37700 + 32600 per pair
     // (EIP-2537), so it can pay for (2^24 - 37700) / 32600 = 513 pairs: the buffer's capacity.
+    if input.len() == 0 {
+        return Err(Bls12Error::EmptyInput);
+    }
     if input.len() > MAX_BLS12_381_PAIRS {
         return Err(Bls12Error::TooManyPairs);
     }
@@ -125,6 +128,22 @@ mod tests {
     }
 
     /// The EIP-2537 encoding of `pairs`
+    /// An empty input fails on both paths without a query (EIP-2537)
+    #[test]
+    fn empty_input_fails() {
+        let empty = core::iter::empty::<[u8; BLS12_381_PAIR_LEN]>();
+        assert_eq!(
+            bls12_381_pairing_check(empty.clone(), None::<&mut NoHints>),
+            Err(Bls12Error::EmptyInput)
+        );
+        let (hinted, tape) =
+            record_hints(|oracle| bls12_381_pairing_check(empty.clone(), Some(oracle)));
+        assert_eq!(
+            (hinted, tape.is_empty()),
+            (Err(Bls12Error::EmptyInput), true)
+        );
+    }
+
     fn encode(pairs: &[(G1Affine, G2Affine)]) -> Vec<u8> {
         pairs
             .iter()
