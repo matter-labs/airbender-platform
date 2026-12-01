@@ -200,7 +200,8 @@ static inline void airbender_u256_copy(airbender_u256* dst, const airbender_u256
  * in the layout of Airbender's keccak delegation, 256-byte aligned, plus the fill. Keccak-256
  * and SHA3-256 differ only in their padding, so they share the type; use the functions of one
  * family on a state. finalize leaves the state unspecified: init before reusing it.
- * finalize_reset leaves it initialized.
+ * finalize_reset leaves it initialized. Unlike the other functions, the state must not overlap
+ * the data of update or the digest of finalize_reset; an overlap fails execution.
  */
 typedef struct { AIRBENDER_ALIGN(256) uint8_t opaque[512]; } airbender_keccak_state;
 

@@ -3,7 +3,8 @@
 //! # Safety
 //! Every export requires non-null pointers, aligned for their type and valid for the declared
 //! sizes, even for empty inputs; the one exception is `airbender_crypto_record_end(NULL, 0)`.
-//! Inputs may overlap outputs: an output is written only after every input was read.
+//! Inputs may overlap outputs: an output is written only after every input was read. The one
+//! exception is a hasher state (`keccak`), which must not overlap the data or the digest.
 //! Violations abort execution. Malformed cryptographic inputs return -1. The streaming hashers
 //! (`keccak`) take over-aligned operands and cannot fail. The bigint operations are inline in
 //! the header: one delegation call each on RV32, portable C elsewhere, no Rust behind them.
