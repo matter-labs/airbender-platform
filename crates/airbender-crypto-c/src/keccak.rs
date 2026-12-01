@@ -24,6 +24,15 @@ unsafe fn core<const SHA3: bool>(state: *mut KeccakState) -> *mut Keccak256Core<
     state.cast()
 }
 
+/// Aborts if the `len` bytes at `other` overlap the state: the bindings hold a mutable reference
+/// to the state while they read the data, or write the digest after reinitializing the state.
+fn check_disjoint(state: *mut KeccakState, other: *const u8, len: usize) {
+    let (state, other) = (state as usize, other as usize);
+    let disjoint =
+        len == 0 || other.saturating_add(len) <= state || state + size_of::<KeccakState>() <= other;
+    assert!(disjoint, "the hasher state overlaps another operand");
+}
+
 /// The four bindings of one padding
 macro_rules! hasher_bindings {
     ($sha3:literal, $init:ident, $update:ident, $finalize:ident, $finalize_reset:ident) => {
@@ -40,7 +49,9 @@ macro_rules! hasher_bindings {
         /// # Safety
         /// See the crate-level contract.
         pub unsafe extern "C" fn $update(state: *mut KeccakState, data: *const u8, len: usize) {
-            (*core::<$sha3>(state)).update(input(data, len));
+            let data = input(data, len);
+            check_disjoint(state, data.as_ptr(), data.len());
+            (*core::<$sha3>(state)).update(data);
         }
 
         #[no_mangle]
@@ -59,6 +70,7 @@ macro_rules! hasher_bindings {
         /// See the crate-level contract.
         pub unsafe extern "C" fn $finalize_reset(state: *mut KeccakState, digest: *mut Bytes<32>) {
             check_ptr(digest);
+            check_disjoint(state, digest.cast(), size_of::<Bytes<32>>());
             let output = (*core::<$sha3>(state)).finalize_reset();
             digest.write(Bytes { data: output.0 });
         }

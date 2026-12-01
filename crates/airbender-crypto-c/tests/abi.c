@@ -33,6 +33,12 @@ int main(int argc,char** argv) {
     if (argc>1 && strcmp(argv[1],"--null")==0) {
         return zkvm_sha256(NULL,0,&hash); /* Must fail execution, never unwind into C. */
     }
+    if (argc>1 && strcmp(argv[1],"--overlap")==0) {
+        airbender_keccak_state state;
+        airbender_keccak256_init(&state);
+        airbender_keccak256_update(&state,state.opaque+511,1); /* Must fail execution. */
+        return 0;
+    }
     const uint8_t abc[]={97,98,99};
     assert(zkvm_keccak256(abc,3,&hash)==ZKVM_EOK && hash.data[0]==0x4e && hash.data[31]==0x45);
     assert(zkvm_sha256(abc,3,&hash)==ZKVM_EOK && hash.data[0]==0xba && hash.data[31]==0xad);

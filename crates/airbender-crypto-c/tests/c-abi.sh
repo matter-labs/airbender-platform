@@ -17,7 +17,10 @@ for language in c c++; do
     if (ulimit -c 0; "$scratch/abi" --null) >"$scratch/panic.log" 2>&1; then
         echo 'Null pointer contract did not abort'; exit 1
     fi
-    echo "$standard ABI and null-pointer abort passed"
+    if (ulimit -c 0; "$scratch/abi" --overlap) >"$scratch/panic.log" 2>&1; then
+        echo 'Hasher state overlap did not abort'; exit 1
+    fi
+    echo "$standard ABI, null-pointer and overlap aborts passed"
 done
 # The inline delegation (explicit register operands) must compile as C11 and C++17 for RV32
 for standard in c11 c++17; do
