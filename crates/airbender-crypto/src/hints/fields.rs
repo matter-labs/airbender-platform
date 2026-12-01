@@ -105,6 +105,8 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bn254::Fq> for Bn254FqDi
         fraction: &mut [crate::bn254::Fq; 2],
         quotient: &'q mut MaybeUninit<crate::bn254::Fq>,
     ) -> &'q mut crate::bn254::Fq {
+        // with a zero denominator a zero numerator would pass any quotient
+        assert!(!fraction[1].is_zero(), "the denominator is not zero");
         // SAFETY: `[bn254::Fq; 2]` is the operand type of the bn254 base field division
         #[cfg(fp_lazy_reduction)]
         return unsafe {
@@ -125,8 +127,8 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bn254::Fq> for Bn254FqDi
                 quotient,
             )
         };
-        // quotient * denominator == numerator: the denominator is non-zero (the caller's
-        // obligation), so only the quotient passes. The fraction is ours to overwrite.
+        // quotient * denominator == numerator for a non-zero denominator: only the quotient
+        // passes. The fraction is ours to overwrite.
         #[cfg(not(fp_lazy_reduction))]
         {
             let [numerator, denominator] = fraction;
@@ -158,6 +160,8 @@ impl<O: MemoryOracle> crate::affine_glv::Divider<crate::bls12_381::Fq>
         fraction: &mut [crate::bls12_381::Fq; 2],
         quotient: &'q mut MaybeUninit<crate::bls12_381::Fq>,
     ) -> &'q mut crate::bls12_381::Fq {
+        // with a zero denominator a zero numerator would pass any quotient
+        assert!(!fraction[1].is_zero(), "the denominator is not zero");
         // SAFETY: `[bls12_381::Fq; 2]` is the operand type of the bls12-381 base field division
         #[cfg(fp_lazy_reduction)]
         return unsafe {
@@ -550,6 +554,22 @@ mod tests {
         let mut fraction = [bn254::Fq::from(7u64), bn254::Fq::from(5u64)];
         let mut oracle = lying_oracle(&[FieldHintOp::Bn254BaseFieldDivision]);
         Bn254FqDivider::new(&mut oracle).divide(&mut fraction, &mut MaybeUninit::uninit());
+    }
+
+    #[test]
+    #[should_panic(expected = "the denominator is not zero")]
+    fn bn254_zero_by_zero_is_rejected() {
+        let mut oracle = lying_oracle(&[FieldHintOp::Bn254BaseFieldDivision]);
+        Bn254FqDivider::new(&mut oracle)
+            .divide(&mut [bn254::Fq::zero(); 2], &mut MaybeUninit::uninit());
+    }
+
+    #[test]
+    #[should_panic(expected = "the denominator is not zero")]
+    fn bls12_381_zero_by_zero_is_rejected() {
+        let mut oracle = lying_oracle(&[FieldHintOp::Bls12381BaseFieldDivision]);
+        Bls12381FqDivider::new(&mut oracle)
+            .divide(&mut [bls12_381::Fq::zero(); 2], &mut MaybeUninit::uninit());
     }
 
     #[test]
