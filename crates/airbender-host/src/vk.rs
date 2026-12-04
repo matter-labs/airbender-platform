@@ -1,8 +1,8 @@
 use crate::error::{HostError, Result};
 use crate::prover::ProverLevel;
-use crate::security::SecurityLevel;
+use crate::security::{SecurityLevel, SOUNDNESS_MODE};
 use airbender_core::guest::Commit;
-use prover_pipeline::{verify_artifact, ProgramSource, ProofArtifact};
+use prover_pipeline::{verify_artifact_in_mode, ProgramSource, ProofArtifact};
 use sha3::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ pub fn verify_proof(
         ));
     }
 
-    let proof_level = ProverLevel::from_proof_target(proof.target);
+    let proof_level = ProverLevel::from_proof_target(proof.target)?;
     if proof_level != vk.level {
         return Err(HostError::Verification(format!(
             "proof level {proof_level:?} does not match verification key level {:?}",
@@ -80,11 +80,8 @@ pub fn verify_proof(
         )));
     }
 
-    let source = ProgramSource::from_paths(
-        path_to_string(&resolved_bin_path)?,
-        Some(path_to_string(&resolved_text_path)?),
-    );
-    let verifier_output = verify_artifact(proof, &source)
+    let source = ProgramSource::legacy_binaries(resolved_bin_path, resolved_text_path);
+    let verifier_output = verify_artifact_in_mode(proof, &source, SOUNDNESS_MODE)
         .map_err(|err| HostError::Verification(format!("proof verification failed: {err}")))?;
     verify_expected_output(expected_output, verifier_output)?;
     Ok(verifier_output)
@@ -130,11 +127,6 @@ fn hash_file(path: &Path) -> Result<[u8; 32]> {
     Ok(sha3::Keccak256::digest(&bytes).into())
 }
 
-fn path_to_string(path: &Path) -> Result<String> {
-    path.to_str()
-        .map(str::to_string)
-        .ok_or_else(|| HostError::Verification("app path is not valid UTF-8".to_string()))
-}
 
 fn resolve_bin_path(path: &Path) -> Result<PathBuf> {
     let base_path = base_path(path)?;

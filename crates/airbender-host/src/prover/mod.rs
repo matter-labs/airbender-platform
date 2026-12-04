@@ -42,11 +42,16 @@ impl ProverLevel {
         }
     }
 
-    pub(crate) fn from_proof_target(target: ProofTarget) -> Self {
+    /// The platform level of a proof artifact. The compression and L1 targets are not
+    /// platform levels yet.
+    pub(crate) fn from_proof_target(target: ProofTarget) -> Result<Self> {
         match target {
-            ProofTarget::Base => ProverLevel::Base,
-            ProofTarget::RecursionUnrolled => ProverLevel::RecursionUnrolled,
-            ProofTarget::RecursionUnified => ProverLevel::RecursionUnified,
+            ProofTarget::Base => Ok(ProverLevel::Base),
+            ProofTarget::RecursionUnrolled => Ok(ProverLevel::RecursionUnrolled),
+            ProofTarget::RecursionUnified => Ok(ProverLevel::RecursionUnified),
+            ProofTarget::Compression | ProofTarget::L1 => Err(HostError::Verification(format!(
+                "proof target {target:?} is not supported by airbender-host"
+            ))),
         }
     }
 }
@@ -117,15 +122,7 @@ pub(super) fn base_path(app_bin_path: &Path) -> Result<String> {
 pub(super) fn program_source(app_bin_path: &Path) -> Result<ProgramSource> {
     let app_bin_path = resolve_app_bin_path(app_bin_path)?;
     let app_text_path = resolve_text_path(&app_bin_path)?;
-    let to_string = |path: &Path| -> Result<String> {
-        path.to_str()
-            .map(str::to_string)
-            .ok_or_else(|| HostError::Prover("app path is not valid UTF-8".to_string()))
-    };
-    Ok(ProgramSource::from_paths(
-        to_string(&app_bin_path)?,
-        Some(to_string(&app_text_path)?),
-    ))
+    Ok(ProgramSource::legacy_binaries(app_bin_path, app_text_path))
 }
 
 /// The pipeline only supports one compiled security level; reject anything else

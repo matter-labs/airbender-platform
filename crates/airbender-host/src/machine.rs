@@ -46,6 +46,14 @@ pub enum RamSize {
 }
 
 impl RamSize {
+    #[cfg_attr(not(feature = "gpu-prover"), allow(dead_code))]
+    pub(crate) fn to_pipeline(self) -> prover_pipeline::RamSize {
+        match self {
+            RamSize::OneGb => prover_pipeline::RamSize::Gib1,
+            RamSize::FourGb => prover_pipeline::RamSize::Gib4,
+        }
+    }
+
     pub(crate) fn to_jit(self) -> JitRunnerRam {
         match self {
             RamSize::OneGb => JitRunnerRam::Medium,

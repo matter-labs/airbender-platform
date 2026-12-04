@@ -2,7 +2,8 @@ use super::{
     ensure_supported_security, program_source, real_prove_result, ProveResult, Prover, ProverLevel,
 };
 use crate::error::{HostError, Result};
-use crate::security::SecurityLevel;
+use crate::machine::RamSize;
+use crate::security::{SecurityLevel, SOUNDNESS_MODE};
 use prover_pipeline::{ProgramProver, ProgramProverConfig, ProverBackend};
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -19,10 +20,11 @@ use std::thread::JoinHandle;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GpuProverConfig {
     worker_threads: Option<usize>,
+    ram_size: Option<RamSize>,
 }
 
 impl GpuProverConfig {
-    /// Number of CPU replay worker threads feeding the GPU pipeline.
+    /// Number of worker threads for the prover's thread pool and replay workers.
     pub fn with_worker_threads(mut self, worker_threads: usize) -> Self {
         self.worker_threads = Some(worker_threads);
         self
@@ -33,6 +35,12 @@ impl GpuProverConfig {
         if let Some(worker_threads) = worker_threads {
             self.worker_threads = Some(worker_threads);
         }
+        self
+    }
+
+    /// Size of the RAM image the simulator runs with. Defaults to 1 GiB.
+    pub fn with_ram_size(mut self, ram_size: RamSize) -> Self {
+        self.ram_size = Some(ram_size);
         self
     }
 }
@@ -300,8 +308,11 @@ fn create_program_prover(
 ) -> Result<ProgramProver> {
     let source = program_source(app_bin_path)?;
     let config = ProgramProverConfig {
+        soundness_mode: SOUNDNESS_MODE,
         target: level.as_proof_target(),
         backend: ProverBackend::Gpu,
+        ram_size: config.ram_size.unwrap_or_default().to_pipeline(),
+        worker_threads: config.worker_threads,
         replay_threads: config.worker_threads,
         ..ProgramProverConfig::default()
     };

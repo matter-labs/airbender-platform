@@ -18,7 +18,7 @@ use super::{
     DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES,
 };
 use crate::error::{HostError, Result};
-use crate::security::SecurityLevel;
+use crate::security::{SecurityLevel, SOUNDNESS_MODE};
 use prover_pipeline::{ProgramProver, ProgramProverConfig, ProverBackend, RamSize};
 use riscv_transpiler::common_constants::rom::ROM_BYTE_SIZE;
 use std::path::{Path, PathBuf};
@@ -182,6 +182,7 @@ impl CpuProver {
 
         let source = program_source(app_bin_path)?;
         let config = ProgramProverConfig {
+            soundness_mode: SOUNDNESS_MODE,
             target: level.as_proof_target(),
             backend: ProverBackend::Cpu,
             cycles_bound: Some(
@@ -196,6 +197,7 @@ impl CpuProver {
             },
             worker_threads,
             replay_threads: None,
+            ..ProgramProverConfig::default()
         };
         let prover = ProgramProver::new(source, config).map_err(HostError::Prover)?;
 

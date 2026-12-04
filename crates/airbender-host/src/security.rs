@@ -33,6 +33,11 @@ impl SecurityLevel {
     }
 }
 
+/// Soundness accounting of every real proof. The platform supports only the Ethproofs
+/// schedules (certified with proven bounds), so it is a constant, not a setting.
+pub(crate) const SOUNDNESS_MODE: prover_pipeline::SoundnessMode =
+    prover_pipeline::SoundnessMode::EthproofsSoundnessCalc;
+
 impl std::fmt::Display for SecurityLevel {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}", self.bits())
