@@ -73,6 +73,7 @@ dependencies = [
  "riscv_common",
  "riscv_transpiler",
  "serde",
+ "serde_json",
  "sha2",
  "sha3 0.10.9",
  "sysinfo",

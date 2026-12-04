@@ -19,6 +19,7 @@ gpu-prover = ["prover_pipeline/gpu"]
 airbender-core = { path = "../airbender-core" }
 airbender-codec = { path = "../airbender-codec" }
 serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["std"] }
 prover_pipeline = { workspace = true }
 riscv_transpiler = { workspace = true, features = ["jit", "flamegraph"] }
 riscv_common = { workspace = true }
@@ -30,4 +31,5 @@ tracing = { workspace = true }
 sysinfo = { workspace = true }
 
 [dev-dependencies]
+bincode = { workspace = true, features = ["alloc", "serde"] }
 tempfile = { workspace = true }
