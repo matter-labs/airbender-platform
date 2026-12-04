@@ -137,11 +137,13 @@ version = "0.3.0"
 dependencies = [
  "airbender-codec",
  "airbender-core",
+ "bincode",
  "field",
  "prover_pipeline",
  "riscv_common",
  "riscv_transpiler",
  "serde",
+ "serde_json",
  "sha2",
  "sha3 0.10.9",
  "sysinfo",

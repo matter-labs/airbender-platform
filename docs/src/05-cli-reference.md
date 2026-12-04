@@ -174,6 +174,10 @@ cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin
 
 The `cpu` backend is for debugging circuits. It can only prove the base layer and is slow. Use `gpu` for real end-to-end proving.
 
+Proof files are bincode; a real proof stores its proof artifact inside as JSON text. Real proof files from earlier versions do not decode.
+
+Running `prove` or `verify-proof` for real proofs on a machine other than the one that built `cargo-airbender` needs `FSV_DIR`; see [Recursion verifier programs](./02-host-program-api.md#recursion-verifier-programs-fsv_dir).
+
 ---
 
 ## `generate-vk`
