@@ -22,9 +22,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # matterlabs-ci-gpu-runner currently has CUDA 12.2 driver support only, so
-        # CUDA 13-compiled binaries are not runnable there.
-        cuda: [ "12.9.1-devel-ubuntu22.04" ]
+        # The pinned zksync-airbender GPU stack needs CUDA 13 (its gpu_core includes NVTX
+        # headers CUDA 12 does not ship); zksync-airbender's own CI uses the same image.
+        cuda: [ "13.3.1-devel-ubuntu26.04" ]
     container:
       image: nvidia/cuda:${{ matrix.cuda }}
     steps:
@@ -79,9 +79,20 @@ jobs:
             -- \
             --locked
 
-          mkdir -p artifacts/bin artifacts/fibonacci
+          mkdir -p artifacts/bin artifacts/fibonacci artifacts/fsv
           cp target/x86_64-unknown-linux-gnu/release/cargo-airbender artifacts/bin/cargo-airbender
           cp -r examples/fibonacci/guest/dist/app artifacts/fibonacci/app
+
+          # The prover loads the recursion verifier programs (FSVs) from the
+          # zksync-airbender checkout at runtime, or from $FSV_DIR. Ship the
+          # Ethproofs set (the only soundness mode the platform proves in) with
+          # the binary.
+          pipeline_manifest="$(cargo +"$RUST_TOOLCHAIN" metadata --format-version 1 --locked \
+            | grep -o '"manifest_path":"[^"]*/prover_pipeline/Cargo.toml"' \
+            | head -n 1 | cut -d'"' -f4)"
+          fsv_root="$(dirname "$pipeline_manifest")/../tools/gkr_verifier/full_statement_verifiers"
+          cp -r "$fsv_root/ethproofs_soundcalc" artifacts/fsv/
+          ls -l artifacts/fsv/ethproofs_soundcalc
 
       - name: Upload GPU e2e artifacts
         uses: actions/upload-artifact@v4
@@ -97,10 +108,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep this aligned with the build matrix because runner driver support is
-        # currently limited to CUDA 12.2 (CUDA 13 artifacts fail at runtime).
-        cuda: [ "12.9.1-devel-ubuntu22.04" ]
-        security_bits: [ "80", "100" ]
+        # Keep this aligned with the build matrix (the artifact name includes it).
+        cuda: [ "13.3.1-devel-ubuntu26.04" ]
+        # The v3 prover ships only the 100-bit configuration.
+        security_bits: [ "100" ]
+    # The runner host has no CUDA 13 runtime (libcudart.so.13); run in the matching
+    # runtime image, as zksync-airbender's GPU tests do.
+    container:
+      image: nvidia/cuda:13.3.1-runtime-ubuntu26.04
+      options: --gpus all
     needs: airbender-platform-gpu-build
     steps:
       - name: Prepare environment
@@ -145,6 +161,9 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The recursion verifier programs shipped by the build job.
+          export FSV_DIR="$PWD/airbender-gpu-e2e/fsv"
+
           chmod +x airbender-gpu-e2e/bin/cargo-airbender
 
           # `Inputs::push(&10u32)` uses bincode's standard varint encoding, so
@@ -173,6 +192,7 @@ jobs:
 
           airbender-gpu-e2e/bin/cargo-airbender verify-proof "$proof_path" \
             --vk "$vk_path" \
+            --app-bin "$app_bin" \
             --expected-output 55
 
   # Keep branch protection tied to one stable GPU check name even if we split

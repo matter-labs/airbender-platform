@@ -14,19 +14,16 @@
 //! specific reason to use the CPU prover before choosing it over the alternatives.
 
 use super::{
-    receipt_from_real_proof, resolve_app_bin_path, resolve_text_path, resolve_worker_threads,
-    ProveResult, Prover, DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES,
+    ensure_supported_security, program_source, real_prove_result, ProveResult, Prover, ProverLevel,
+    DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES, MAX_PROVING_CYCLES,
 };
 use crate::error::{HostError, Result};
-use crate::proof::{Proof, RealProof};
-use crate::runner::{Runner, TranspilerRunnerBuilder};
-use crate::security::SecurityLevel;
-use execution_utils::setups;
-use execution_utils::unrolled;
-use riscv_transpiler::abstractions::non_determinism::QuasiUARTSource;
+use crate::security::{SecurityLevel, SOUNDNESS_MODE};
+use prover_pipeline::{ProgramProver, ProgramProverConfig, ProverBackend, RamSize};
 use riscv_transpiler::common_constants::rom::ROM_BYTE_SIZE;
-use riscv_transpiler::cycle::IMStandardIsaConfigWithUnsignedMulDiv;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 /// Minimum system RAM (in GB) required to run CPU proving without crashing.
 const MIN_RAM_GB: u64 = 96;
@@ -65,6 +62,7 @@ pub struct CpuProverBuilder {
     cycles: Option<usize>,
     ram_bound: Option<usize>,
     security: SecurityLevel,
+    level: ProverLevel,
 }
 
 impl CpuProverBuilder {
@@ -75,6 +73,7 @@ impl CpuProverBuilder {
             cycles: None,
             ram_bound: None,
             security: SecurityLevel::default(),
+            level: ProverLevel::Base,
         }
     }
 
@@ -90,6 +89,8 @@ impl CpuProverBuilder {
         }
     }
 
+    /// Upper bound on the cycles a single proof may replay. Defaults to, and may not
+    /// exceed, [`MAX_PROVING_CYCLES`](crate::MAX_PROVING_CYCLES).
     pub fn with_cycles(mut self, cycles: usize) -> Self {
         self.cycles = Some(cycles);
         self
@@ -119,6 +120,13 @@ impl CpuProverBuilder {
         self
     }
 
+    /// Proof layer to produce. Defaults to [`ProverLevel::Base`]; recursion
+    /// levels are supported but very slow on the CPU backend.
+    pub fn with_level(mut self, level: ProverLevel) -> Self {
+        self.level = level;
+        self
+    }
+
     pub fn build(self) -> Result<CpuProver> {
         CpuProver::new(
             &self.app_bin_path,
@@ -126,20 +134,18 @@ impl CpuProverBuilder {
             self.cycles,
             self.ram_bound,
             self.security,
+            self.level,
         )
     }
 }
 
-/// CPU prover wrapper that caches padded artifacts and worker threads.
+/// CPU prover wrapper that owns a `prover_pipeline::ProgramProver` on the CPU
+/// backend and reuses its worker pool across proofs.
 pub struct CpuProver {
-    app_bin_path: PathBuf,
-    app_text_path: PathBuf,
-    binary_u32: Vec<u32>,
-    text_u32: Vec<u32>,
-    cycles: Option<usize>,
-    ram_bound: usize,
     security: SecurityLevel,
-    worker: execution_utils::prover_examples::prover::worker::Worker,
+    level: ProverLevel,
+    prover: Mutex<ProgramProver>,
+    next_batch_id: AtomicU64,
 }
 
 impl CpuProver {
@@ -149,8 +155,10 @@ impl CpuProver {
         cycles: Option<usize>,
         ram_bound: Option<usize>,
         security: SecurityLevel,
+        level: ProverLevel,
     ) -> Result<Self> {
         check_system_ram()?;
+        ensure_supported_security(security)?;
 
         if matches!(worker_threads, Some(0)) {
             return Err(HostError::Prover(
@@ -158,10 +166,7 @@ impl CpuProver {
             ));
         }
 
-        let app_bin_path = resolve_app_bin_path(app_bin_path)?;
-        let app_text_path = resolve_text_path(&app_bin_path)?;
-        let (_, binary_u32) = setups::read_and_pad_binary(&app_bin_path);
-        let (_, text_u32) = setups::read_and_pad_binary(&app_text_path);
+        let cycles_bound = resolve_cycles_bound(cycles)?;
 
         let ram_bound = ram_bound.unwrap_or(DEFAULT_RAM_BOUND_BYTES);
         if ram_bound < ROM_BYTE_SIZE {
@@ -171,71 +176,85 @@ impl CpuProver {
             )));
         }
 
-        let threads = resolve_worker_threads(worker_threads);
-        let worker =
-            execution_utils::prover_examples::prover::worker::Worker::new_with_num_threads(threads);
+        let source = program_source(app_bin_path)?;
+        let config = ProgramProverConfig {
+            soundness_mode: SOUNDNESS_MODE,
+            target: level.as_proof_target(),
+            backend: ProverBackend::Cpu,
+            cycles_bound: Some(cycles_bound),
+            ram_size: match ram_bound {
+                b if b <= 32 << 20 => RamSize::Mib32,
+                b if b <= 128 << 20 => RamSize::Mib128,
+                b if b <= 1 << 30 => RamSize::Gib1,
+                _ => RamSize::Gib4,
+            },
+            worker_threads,
+            replay_threads: None,
+            ..ProgramProverConfig::default()
+        };
+        let prover = ProgramProver::new(source, config).map_err(HostError::Prover)?;
 
         Ok(Self {
-            app_bin_path,
-            app_text_path,
-            binary_u32,
-            text_u32,
-            cycles,
-            ram_bound,
             security,
-            worker,
+            level,
+            prover: Mutex::new(prover),
+            next_batch_id: AtomicU64::new(0),
         })
     }
 }
 
 impl Prover for CpuProver {
     fn prove(&self, input_words: &[u32]) -> Result<ProveResult> {
-        let cycles_bound = match self.cycles {
-            Some(value) => value,
-            None => {
-                let cycle_estimator = TranspilerRunnerBuilder::new(&self.app_bin_path)
-                    .with_cycles(DEFAULT_CPU_CYCLE_BOUND)
-                    .with_text_path(&self.app_text_path)
-                    .build()?;
-                let outcome = cycle_estimator.run(input_words)?;
-                if !outcome.reached_end {
-                    return Err(HostError::Prover(format!(
-                        "automatic cycle estimation did not reach program end after {} cycles; provide explicit cycles to prove a bounded run",
-                        outcome.cycles_executed
-                    )));
-                }
-                outcome.cycles_executed
-            }
-        };
-        if cycles_bound == 0 {
-            return Err(HostError::Prover(
-                "cycles bound must be greater than zero".to_string(),
-            ));
-        }
+        let batch_id = self.next_batch_id.fetch_add(1, Ordering::SeqCst);
+        let mut prover = self
+            .prover
+            .lock()
+            .map_err(|_| HostError::Prover("CPU prover mutex is poisoned".to_string()))?;
+        let artifact = prover
+            .prove_words(batch_id, input_words.to_vec())
+            .map_err(HostError::Prover)?;
+        Ok(real_prove_result(artifact, self.security, self.level))
+    }
+}
 
-        let oracle = QuasiUARTSource::new_with_reads(input_words.to_vec());
-        let inner_proof = unrolled::prove_unrolled_for_machine_configuration_into_program_proof::<
-            IMStandardIsaConfigWithUnsignedMulDiv,
-        >(
-            &self.binary_u32,
-            &self.text_u32,
-            cycles_bound,
-            oracle,
-            self.ram_bound,
-            &self.worker,
-            self.security.into(),
-        );
-        let receipt = receipt_from_real_proof(&inner_proof);
-        let proof = Proof::Real(RealProof::new(
-            self.security,
-            super::ProverLevel::Base,
-            inner_proof,
+/// The cycle bound the CPU prover runs with: `cycles`, or the default, checked
+/// against the pipeline's execution limit (the pipeline panics past it).
+fn resolve_cycles_bound(cycles: Option<usize>) -> Result<u32> {
+    let cycles_bound = cycles.unwrap_or(DEFAULT_CPU_CYCLE_BOUND);
+    if cycles_bound == 0 {
+        return Err(HostError::Prover(
+            "cycles bound must be greater than zero".to_string(),
         ));
+    }
+    if cycles_bound > MAX_PROVING_CYCLES {
+        return Err(HostError::Prover(format!(
+            "cycles bound {cycles_bound} exceeds the proving limit of {MAX_PROVING_CYCLES} cycles"
+        )));
+    }
+    u32::try_from(cycles_bound)
+        .map_err(|_| HostError::Prover("cycles bound must fit into u32".to_string()))
+}
 
-        Ok(ProveResult {
-            proof,
-            cycles: cycles_bound as u64,
-            receipt,
-        })
+#[cfg(test)]
+mod tests {
+    use super::{resolve_cycles_bound, DEFAULT_CPU_CYCLE_BOUND, MAX_PROVING_CYCLES};
+
+    #[test]
+    fn default_cycles_bound_is_within_the_proving_limit() {
+        const { assert!(DEFAULT_CPU_CYCLE_BOUND <= prover_pipeline::MAX_EXECUTION_CYCLES) };
+        assert_eq!(
+            resolve_cycles_bound(None).expect("default bound") as usize,
+            DEFAULT_CPU_CYCLE_BOUND
+        );
+    }
+
+    #[test]
+    fn cycles_bound_is_limited_to_the_proving_limit() {
+        assert_eq!(
+            resolve_cycles_bound(Some(MAX_PROVING_CYCLES)).expect("bound at the limit") as usize,
+            MAX_PROVING_CYCLES
+        );
+        assert!(resolve_cycles_bound(Some(MAX_PROVING_CYCLES + 1)).is_err());
+        assert!(resolve_cycles_bound(Some(0)).is_err());
     }
 }

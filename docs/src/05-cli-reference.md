@@ -164,7 +164,7 @@ cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin
 |--------|-------------|
 | `--backend <dev\|cpu\|gpu>` | Prover backend (default: `dev`) |
 | `--level <base\|recursion-unrolled\|recursion-unified>` | Prover level (default: `recursion-unified`) |
-| `--security <80\|100>` | Security level recorded in proof artifacts (default: `100`) |
+| `--security <100>` | Security level recorded in proof artifacts (default and only value: `100`) |
 | `--threads <n>` | Worker threads |
 | `--output <file>` | Output proof file (required) |
 | `--cycles <n>` | Cycle limit (dev and CPU backends) |
@@ -174,12 +174,9 @@ cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin
 
 The `cpu` backend is for debugging circuits. It can only prove the base layer and is slow. Use `gpu` for real end-to-end proving.
 
-For legacy 80-bit real proofs, pass the same security level when proving and generating verification keys:
+Proof files are bincode; a real proof stores its proof artifact inside as JSON text. Real proof files from earlier versions do not decode.
 
-```sh
-cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin --backend gpu --security 80
-cargo airbender generate-vk ./dist/app/app.bin --output vk.bin --security 80
-```
+Running `prove` or `verify-proof` for real proofs on a machine other than the one that built `cargo-airbender` needs `FSV_DIR`; see [Recursion verifier programs](./02-host-program-api.md#recursion-verifier-programs-fsv_dir).
 
 ---
 
@@ -195,29 +192,30 @@ cargo airbender generate-vk ./dist/app/app.bin --output vk.bin
 |--------|-------------|
 | `--output <file>` | Output path (default: `vk.bin`) |
 | `--level <base\|recursion-unrolled\|recursion-unified>` | VK level |
-| `--security <80\|100>` | Security level for verification keys (default: `100`) |
+| `--security <100>` | Security level for verification keys (default and only value: `100`) |
 
 ---
 
 ## `verify-proof`
 
-Verifies a real proof against a verification key.
+Verifies a real proof against a verification key and the program it was made for.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--vk <file>` | Verification key file (required) |
+| `--app-bin <file>` | The program's `app.bin`; its `app.text` sibling is resolved automatically (required) |
 | `--expected-output <words>` | Expected public output (comma-separated, decimal or `0x` hex) |
 
 When `--expected-output` is omitted, only proof/VK validity is checked (with a warning). Fewer than 8 words are zero-padded.
 The proof and VK files carry their security level, so no `--security` flag is needed for verification.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 42
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 0x2a
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 42
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 0x2a
 ```
 
 ---

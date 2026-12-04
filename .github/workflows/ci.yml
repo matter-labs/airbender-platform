@@ -28,6 +28,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Hosts that run guest code natively (e.g. fuzzers) build airbender-crypto with
+      # `proving`; nothing else in the workspace compiles that configuration.
+      - name: Host build of airbender-crypto with proving
+        run: cargo check -p airbender-crypto --features proving --lib --locked
 
   docs-check:
     if: github.event_name == 'pull_request'
