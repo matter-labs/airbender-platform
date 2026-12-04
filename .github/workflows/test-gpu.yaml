@@ -192,6 +192,7 @@ jobs:
 
           airbender-gpu-e2e/bin/cargo-airbender verify-proof "$proof_path" \
             --vk "$vk_path" \
+            --app-bin "$app_bin" \
             --expected-output 55
 
   # Keep branch protection tied to one stable GPU check name even if we split
