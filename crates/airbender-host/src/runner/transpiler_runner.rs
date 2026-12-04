@@ -11,7 +11,7 @@ use riscv_transpiler::common_constants::{
 use riscv_transpiler::cycle::CycleMarkerHooks;
 use riscv_transpiler::ir::DecodingOptions;
 #[cfg(target_arch = "x86_64")]
-use riscv_transpiler::jit::{DefaultContextImpl, JittedCode};
+use riscv_transpiler::jit::{DefaultContextImpl, JittedCode, MopField};
 use riscv_transpiler::vm::{
     DelegationsCounters, FlamegraphConfig as VmFlamegraphConfig, NonDeterminismCSRSource,
     RamWithRomRegion, SimpleTape, State, VmFlamegraphProfiler, VM,
@@ -216,6 +216,7 @@ impl TranspilerRunner {
             non_determinism_source,
             &bin_words,
             cycles_bound,
+            MopField::BabyBear,
             self.ram_size.to_jit(),
         );
         let cycles_executed = ((state.timestamp - INITIAL_TIMESTAMP) / TIMESTAMP_STEP) as usize;
