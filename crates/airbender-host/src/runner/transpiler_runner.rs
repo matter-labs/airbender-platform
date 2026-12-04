@@ -472,7 +472,15 @@ mod tests {
             .with_jit()
             .build()
             .expect("build runner");
-        let execution = runner.run(&[]).expect("run program");
+        // The v3 JIT needs more stack than a test thread's 2 MiB default; upstream runs its
+        // own tests with RUST_MIN_STACK set to 1 GiB.
+        let execution = std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn(move || runner.run(&[]))
+            .expect("spawn JIT thread")
+            .join()
+            .expect("JIT thread panicked")
+            .expect("run program");
 
         assert_eq!(execution.receipt.registers[1], 1);
         assert!(execution.cycle_markers.is_none());
