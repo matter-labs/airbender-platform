@@ -101,6 +101,11 @@ jobs:
         cuda: [ "13.3.1-devel-ubuntu26.04" ]
         # The v3 prover ships only the 100-bit configuration.
         security_bits: [ "100" ]
+    # The runner host has no CUDA 13 runtime (libcudart.so.13); run in the matching
+    # runtime image, as zksync-airbender's GPU tests do.
+    container:
+      image: nvidia/cuda:13.3.1-runtime-ubuntu26.04
+      options: --gpus all
     needs: airbender-platform-gpu-build
     steps:
       - name: Prepare environment
