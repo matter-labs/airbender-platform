@@ -127,7 +127,6 @@ fn hash_file(path: &Path) -> Result<[u8; 32]> {
     Ok(sha3::Keccak256::digest(&bytes).into())
 }
 
-
 fn resolve_bin_path(path: &Path) -> Result<PathBuf> {
     let base_path = base_path(path)?;
     let app_bin_path = PathBuf::from(format!("{base_path}.bin"));
