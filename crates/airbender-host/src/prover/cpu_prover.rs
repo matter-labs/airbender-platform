@@ -15,7 +15,7 @@
 
 use super::{
     ensure_supported_security, program_source, real_prove_result, ProveResult, Prover, ProverLevel,
-    DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES,
+    DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES, MAX_PROVING_CYCLES,
 };
 use crate::error::{HostError, Result};
 use crate::security::{SecurityLevel, SOUNDNESS_MODE};
@@ -89,7 +89,8 @@ impl CpuProverBuilder {
         }
     }
 
-    /// Upper bound on the cycles a single proof may replay (default `1 << 31`).
+    /// Upper bound on the cycles a single proof may replay. Defaults to, and may not
+    /// exceed, [`MAX_PROVING_CYCLES`](crate::MAX_PROVING_CYCLES).
     pub fn with_cycles(mut self, cycles: usize) -> Self {
         self.cycles = Some(cycles);
         self
@@ -165,12 +166,7 @@ impl CpuProver {
             ));
         }
 
-        let cycles_bound = cycles.unwrap_or(DEFAULT_CPU_CYCLE_BOUND);
-        if cycles_bound == 0 {
-            return Err(HostError::Prover(
-                "cycles bound must be greater than zero".to_string(),
-            ));
-        }
+        let cycles_bound = resolve_cycles_bound(cycles)?;
 
         let ram_bound = ram_bound.unwrap_or(DEFAULT_RAM_BOUND_BYTES);
         if ram_bound < ROM_BYTE_SIZE {
@@ -185,10 +181,7 @@ impl CpuProver {
             soundness_mode: SOUNDNESS_MODE,
             target: level.as_proof_target(),
             backend: ProverBackend::Cpu,
-            cycles_bound: Some(
-                u32::try_from(cycles_bound)
-                    .map_err(|_| HostError::Prover("cycles bound must fit into u32".to_string()))?,
-            ),
+            cycles_bound: Some(cycles_bound),
             ram_size: match ram_bound {
                 b if b <= 32 << 20 => RamSize::Mib32,
                 b if b <= 128 << 20 => RamSize::Mib128,
@@ -221,5 +214,47 @@ impl Prover for CpuProver {
             .prove_words(batch_id, input_words.to_vec())
             .map_err(HostError::Prover)?;
         Ok(real_prove_result(artifact, self.security, self.level))
+    }
+}
+
+/// The cycle bound the CPU prover runs with: `cycles`, or the default, checked
+/// against the pipeline's execution limit (the pipeline panics past it).
+fn resolve_cycles_bound(cycles: Option<usize>) -> Result<u32> {
+    let cycles_bound = cycles.unwrap_or(DEFAULT_CPU_CYCLE_BOUND);
+    if cycles_bound == 0 {
+        return Err(HostError::Prover(
+            "cycles bound must be greater than zero".to_string(),
+        ));
+    }
+    if cycles_bound > MAX_PROVING_CYCLES {
+        return Err(HostError::Prover(format!(
+            "cycles bound {cycles_bound} exceeds the proving limit of {MAX_PROVING_CYCLES} cycles"
+        )));
+    }
+    u32::try_from(cycles_bound)
+        .map_err(|_| HostError::Prover("cycles bound must fit into u32".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_cycles_bound, DEFAULT_CPU_CYCLE_BOUND, MAX_PROVING_CYCLES};
+
+    #[test]
+    fn default_cycles_bound_is_within_the_proving_limit() {
+        const { assert!(DEFAULT_CPU_CYCLE_BOUND <= prover_pipeline::MAX_EXECUTION_CYCLES) };
+        assert_eq!(
+            resolve_cycles_bound(None).expect("default bound") as usize,
+            DEFAULT_CPU_CYCLE_BOUND
+        );
+    }
+
+    #[test]
+    fn cycles_bound_is_limited_to_the_proving_limit() {
+        assert_eq!(
+            resolve_cycles_bound(Some(MAX_PROVING_CYCLES)).expect("bound at the limit") as usize,
+            MAX_PROVING_CYCLES
+        );
+        assert!(resolve_cycles_bound(Some(MAX_PROVING_CYCLES + 1)).is_err());
+        assert!(resolve_cycles_bound(Some(0)).is_err());
     }
 }
