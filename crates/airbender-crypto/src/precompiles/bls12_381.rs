@@ -99,7 +99,7 @@ fn parse_g2_with_subgroup_check(
 }
 
 /// Parses and checks subgroup membership; with an oracle, by an affine chain with checked hinted
-/// divisions. On RV32 without `bigint_ops` the divider panics (see `unavailable`).
+/// divisions. On RV32 without `bigint_delegation` the divider panics (see `unavailable`).
 fn parse_g1_with_subgroup_check_with_oracle<O: MemoryOracle>(
     input: &[u8; G1_SERIALIZATION_LEN],
     oracle: Option<&mut O>,

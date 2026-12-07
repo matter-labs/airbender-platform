@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 use crate::bn254::Fq12;
 use crate::extension_tower::*;
@@ -9,7 +9,7 @@ use ark_ec::pairing::PairingOutput;
 use ark_ec::short_weierstrass::SWCurveConfig;
 use ark_ec::AffineRepr;
 use ark_ec::CurveGroup;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 use ark_ff::One;
 use ark_ff::{AdditiveGroup, Field};

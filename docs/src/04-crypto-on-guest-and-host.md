@@ -62,10 +62,10 @@ Prefer delegated primitives when they're available. They can be orders of magnit
 
 **Delegated** (use these when possible):
 
-- `sha3` (Keccak256) - via `keccak_special5`
-- `blake2s` (Blake2s256) - via `single_round_with_control`
-- `secp256k1` field/scalar - via `bigint_ops`
-- `secp256r1` field/scalar - via `bigint_ops`
+- `sha3` (Keccak256) - via `keccak_delegation`
+- `blake2s` (Blake2s256) - via `blake_delegation` (`riscv32` only)
+- `secp256k1` field/scalar - via `bigint_delegation`
+- `secp256r1` field/scalar - via `bigint_delegation`
 - `bn254` base/extension field and curve arithmetic (delegated `Fq`; `Fr` uses arkworks)
 - `bls12_381` field and curve arithmetic (`Fq`, `Fr`, and extension fields)
 
@@ -112,7 +112,7 @@ hints of ZKsync OS (query ID `FIELD_OPS_ADVISE_QUERY_ID`, `0x40050011`, with the
 `hints::FieldHintOp`), so a host that serves ZKsync OS serves these hooks. The host side (the
 `oracle_implementations` feature) is `hints::answer_query`, which reads the request from the guest's
 memory and answers in the guest's representation (that of the delegated fields: a guest with
-`bigint_ops`); natively, `hints::RecordingHintOracle` answers a querier in the same process and
+`bigint_delegation`); natively, `hints::RecordingHintOracle` answers a querier in the same process and
 records the guest's tape. The implementations of the answers live next to each primitive, in its
 `oracle_implementations` module.
 

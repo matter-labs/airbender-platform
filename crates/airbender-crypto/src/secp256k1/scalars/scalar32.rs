@@ -61,6 +61,8 @@ impl ScalarInner {
         Self(U256::from_be_slice(bytes))
     }
 
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     pub(super) fn from_be_bytes(bytes: &[u8; 32]) -> Self {
         Self(U256::from_be_slice(bytes))
     }

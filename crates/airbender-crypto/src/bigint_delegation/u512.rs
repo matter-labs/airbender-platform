@@ -39,7 +39,7 @@ struct ScratchSpace {
 
 // One scratch space for the single thread of the guest. On a host that emulates the delegation
 // several threads compute at once, so each has its own (below).
-#[cfg(not(any(test, emulated_delegation)))]
+#[cfg(not(any(test, emulated_bigint_delegation)))]
 static mut SCRATCH_SPACE: ScratchSpace = ScratchSpace {
     copy_place_0: U512::zero(),
     copy_place_1: U512::zero(),
@@ -57,10 +57,10 @@ static mut SCRATCH_SPACE: ScratchSpace = ScratchSpace {
     mul_copy_place_5: U256::zero(),
 };
 
-#[cfg(any(test, emulated_delegation))]
+#[cfg(any(test, emulated_bigint_delegation))]
 use std::cell::UnsafeCell;
 
-#[cfg(any(test, emulated_delegation))]
+#[cfg(any(test, emulated_bigint_delegation))]
 std::thread_local! {
     static SCRATCH_SPACE: UnsafeCell<std::boxed::Box<ScratchSpace>> = UnsafeCell::new(std::boxed::Box::new(ScratchSpace {
         copy_place_0: U512::zero(),
@@ -80,7 +80,7 @@ std::thread_local! {
     }))
 }
 
-#[cfg(any(test, emulated_delegation))]
+#[cfg(any(test, emulated_bigint_delegation))]
 macro_rules! with_scratch {
     ($scratch:ident => $($body:tt)*) => {
         SCRATCH_SPACE.with(|cell| unsafe {
@@ -90,7 +90,7 @@ macro_rules! with_scratch {
     };
 }
 
-#[cfg(not(any(test, emulated_delegation)))]
+#[cfg(not(any(test, emulated_bigint_delegation)))]
 macro_rules! with_scratch {
     ($scratch:ident => $($body:tt)*) => {
         unsafe {
@@ -632,7 +632,7 @@ pub unsafe fn square_assign_montgomery<T: DelegatedMontParams<8>>(a: &mut U512) 
 }
 
 // the delegated representation only
-#[cfg(all(test, bigint_ops))]
+#[cfg(all(test, bigint_delegation))]
 mod tests {
     use super::*;
     use crate::ark_ff_delegation::BigInt;

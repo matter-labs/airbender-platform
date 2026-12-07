@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Run tests/runtime.c on FullUnsigned with a C-owned startup, including tampered hint tapes.
+"""Run tests/runtime.c on FullUnsigned with a C-owned startup, including tampered hints.
 
 A native build records the tape and the digest of the results; each RV32 build must end with
-that digest, and only csr-oracle builds read the tape. Requires clang and the pinned toolchain's
+that digest, and only csr-oracle builds send queries, which the host's dispatcher must answer
+with the words of the tape. Requires clang and the pinned toolchain's
 llvm-tools-preview. --all checks the plain, delegation and csr-oracle delegation builds.
 """
 import argparse

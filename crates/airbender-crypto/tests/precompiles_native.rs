@@ -1,5 +1,5 @@
 //! Smoke tests of the hinted precompile endpoints through the public API, on the fields of the
-//! build: the arkworks ones, or the emulated delegation's with `bigint_ops`.
+//! build: the arkworks ones, or the emulated delegation's with `bigint_delegation`.
 #![cfg(all(feature = "oracle_implementations", target_pointer_width = "64"))]
 
 use airbender_crypto::ark_ec::{AffineRepr, CurveGroup};

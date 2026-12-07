@@ -1,4 +1,5 @@
-//! Keccak-256 of the RV64 guest: a sponge around a Keccak-f[1600] written in assembly.
+//! Keccak-256 of the RV64 Binbender guest (`binbender_keccak_delegation`, `riscv64` only): a sponge
+//! around a Keccak-f[1600] written in assembly.
 //!
 //! The guest is a bare RV64I + Zmmul machine: no rotation, no and-not, aligned loads and stores
 //! only, and its cost is the number of executed instructions. The permutation
@@ -80,7 +81,7 @@ pub trait KeccakF1600 {
     unsafe fn squeeze_short(lanes: *const [u64; SHORT_LANES], digest: *mut [u64; 4]);
 }
 
-#[cfg(target_arch = "riscv64")]
+#[cfg(binbender_keccak_delegation)]
 mod assembly {
     use super::{KeccakF1600, LANES, SHORT_LANES};
 
@@ -155,23 +156,23 @@ mod assembly {
     }
 }
 
-#[cfg(target_arch = "riscv64")]
+#[cfg(binbender_keccak_delegation)]
 pub use self::assembly::Assembly;
 
-/// Keccak-256 with the permutation of `keccak_f1600_rv64.S`
-#[cfg(target_arch = "riscv64")]
+/// Keccak-256 with the permutation of `keccak_f1600_rv64.S`: the hash of a Binbender guest
+#[cfg(all(binbender_keccak_delegation, not(keccak_delegation)))]
 pub type Keccak256 = Keccak256Core<Assembly>;
 
 /// Keccak-f[1600] of the assembly over the lanes as stored: those of [`COMPLEMENTED_LANES`]
 /// complemented on entry and on return.
-#[cfg(target_arch = "riscv64")]
+#[cfg(binbender_keccak_delegation)]
 #[inline(always)]
 pub fn keccak_f1600_complemented(state: &mut [u64; LANES]) {
     Assembly::permute(state)
 }
 
 /// Keccak-f[1600] of the assembly over a plain state.
-#[cfg(target_arch = "riscv64")]
+#[cfg(binbender_keccak_delegation)]
 pub fn keccak_f1600(state: &mut [u64; LANES]) {
     for (lane, word) in state.iter_mut().enumerate() {
         *word ^= complement_of(lane);
@@ -248,7 +249,7 @@ unsafe fn xor_words(mut dst: *mut u64, mut src: *const u64, mut len: usize) {
 /// `src` must be valid for reads of `len` bytes and, unless `len` is 0, aligned to 8.
 #[inline(always)]
 unsafe fn tail_word(src: *const u8, len: usize) -> u64 {
-    debug_assert!(len < 8 && (len == 0 || src as usize % 8 == 0));
+    debug_assert!(len < 8 && (len == 0 || (src as usize).is_multiple_of(8)));
     let mut word = 0u64;
     let mut at = 0;
     // SAFETY: the loads cover bytes `0..len`; offsets 0 and 4 from a word-aligned address are
@@ -283,7 +284,7 @@ unsafe fn xor_words_shifted(
     mut len: usize,
     shift: u32,
 ) -> u64 {
-    debug_assert!(shift % 8 == 0 && shift > 0 && shift < 64);
+    debug_assert!(shift.is_multiple_of(8) && shift > 0 && shift < 64);
     let back = 64 - shift;
     let mut carry = 0u64;
     // SAFETY: every access is below `len` words from the pointers the caller vouches for.
@@ -475,7 +476,7 @@ impl<F: KeccakF1600> Keccak256Core<F> {
         if len >= RATE - filled {
             return self.absorb_closing(input);
         }
-        if (src as usize | filled) % 8 != 0 {
+        if !(src as usize | filled).is_multiple_of(8) {
             return self.absorb_open(input);
         }
         let lane = filled / 8;
@@ -558,7 +559,7 @@ impl<F: KeccakF1600> Keccak256Core<F> {
     /// A piece that completes at least one block.
     #[inline(always)]
     fn absorb_closing(&mut self, input: &[u8]) {
-        if self.valid != STORED && self.filled == 0 && input.as_ptr() as usize % 8 == 0 {
+        if self.valid != STORED && self.filled == 0 && (input.as_ptr() as usize).is_multiple_of(8) {
             self.absorb_blocks_fresh(input)
         } else {
             self.absorb_closing_general(input)
@@ -584,7 +585,7 @@ impl<F: KeccakF1600> Keccak256Core<F> {
             let lanes = self.lanes();
             xor_words(lanes, src.cast::<u64>(), len / 8);
             let last = lanes.add(len / 8);
-            if len % 8 != 0 {
+            if !len.is_multiple_of(8) {
                 last.write(last.read() ^ tail_word(src.add(len & !7), len % 8));
             }
         }
@@ -611,11 +612,11 @@ impl<F: KeccakF1600> Keccak256Core<F> {
             src = src.add(head);
             len -= head;
             let rest = src.add(len & !7);
-            if filled % 8 == 0 {
+            if filled.is_multiple_of(8) {
                 let lane = Self::absorb_lanes(state, filled / 8, src.cast::<u64>(), len / 8);
                 // less than a word at a lane boundary: inside the rate, the block stays open
                 let last = state.as_mut_ptr().add(lane);
-                if len % 8 != 0 {
+                if !len.is_multiple_of(8) {
                     last.write(last.read() ^ tail_word(rest, len % 8));
                 }
                 filled = lane * 8 + len % 8;
@@ -844,9 +845,9 @@ mod tests {
         unsafe fn absorb_blocks(state: &mut [u64; LANES], data: *const u64, blocks: usize) {
             assert!(blocks >= 1 && data.is_aligned());
             for block in 0..blocks {
-                for lane in 0..RATE_WORDS {
+                for (lane, word) in state.iter_mut().enumerate().take(RATE_WORDS) {
                     // SAFETY: the caller's contract
-                    state[lane] ^= unsafe { data.add(block * RATE_WORDS + lane).read() };
+                    *word ^= unsafe { data.add(block * RATE_WORDS + lane).read() };
                 }
                 Self::permute(state);
             }

@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 use crate::bls12_381::{Fq12, Fq2};
 use crate::extension_tower::*;
@@ -11,7 +11,7 @@ use ark_ec::AffineRepr;
 use ark_ec::CurveGroup;
 use ark_ff::BitIteratorBE;
 use ark_ff::Field;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 use ark_ff::One;
 use ark_serialize::CanonicalDeserialize;
@@ -687,7 +687,7 @@ impl CanonicalDeserialize for G2PreparedNoAlloc {
 }
 
 // the delegated representation only
-#[cfg(all(test, bigint_ops))]
+#[cfg(all(test, bigint_delegation))]
 mod test {
     use super::*;
     use crate::bls12_381::{Fq6, Fr};

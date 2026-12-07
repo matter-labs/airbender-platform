@@ -55,7 +55,7 @@ pub const BN254_G1_MUL_X: usize = 32;
 pub const BN254_G1_MUL_Y: usize = 64;
 pub const BN254_G1_MUL_SIZE: usize = 96;
 
-#[cfg(all(target_arch = "riscv32", bigint_ops))]
+#[cfg(all(target_arch = "riscv32", bigint_delegation))]
 const _: () = {
     use super::{Bls12381Pair, HintEncoding};
     use crate::{bls12_381, bn254};

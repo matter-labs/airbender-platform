@@ -330,11 +330,11 @@ impl FieldElement8x32 {
 
     // The element is its own storage form (see `FieldStorage`): the constants of the tables
     // are computed in the portable representation and repacked, at compile time
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     pub(super) const DEFAULT: Self = Self::ZERO;
 
     /// The element whose Montgomery form has the words of `storage`
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     pub(super) const fn from_storage_10x26(storage: FieldStorage10x26) -> Self {
         let words = storage.0;
         let mut res = [0u64; 4];
@@ -347,13 +347,15 @@ impl FieldElement8x32 {
     }
 
     /// NOTE: expects a normalized element
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     #[inline(always)]
     pub(super) fn to_storage(self) -> Self {
         self
     }
 
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     #[inline(always)]
     pub(super) fn to_field_elem(self) -> Self {
         self

@@ -66,8 +66,8 @@ or is ignored, and never changes a result.
   `airbender_crypto::hints::record_hints`. The tape is in the representation of the delegated
   fields, for a guest built with `delegation`.
 - Recording is per thread. Recordings on several threads are independent only if nothing in
-  the build enables `airbender-crypto/proving`, whose emulated delegated fields share one
-  scratch space.
+  the build enables `airbender-crypto/bigint_delegation`, whose emulated delegated fields share
+  one scratch space.
 - `airbender-crypto/secp256k1-shamir-msm` does not change the tape.
 
 ## Features
@@ -77,7 +77,8 @@ operations and their oracle side (`airbender-crypto/oracle_implementations`), fo
 oracle side brings Airbender's simulator crate (`riscv_transpiler`, without its JIT) into the
 native build.
 
-- `delegation`: delegated big-integer arithmetic (`airbender-crypto/proving`).
+- `delegation`: the delegations of the RV32 guest: big-integer arithmetic, Keccak and Blake2s
+  (`airbender-crypto/proving`).
 - `csr-oracle`: hints through the CSR (`airbender-crypto/hinted_operations`), with or without
   `delegation`.
 - `c-runtime`: airbender-rt's panic and allocation-error handlers for C guests, and a global
@@ -92,8 +93,9 @@ native build.
 ```sh
 # Native static library; `-- --print native-static-libs` lists the platform libraries
 cargo rustc -p airbender-crypto-c --release --crate-type staticlib
-# RV32, with c-runtime and fat LTO. FEATURES: 'delegation' (default), 'csr-oracle delegation',
-# 'csr-oracle' or ''. Copies the archive to crates/airbender-crypto-c/libairbender_crypto_c.a
+# RV32, with c-runtime and fat LTO, reproducibly. FEATURES: 'csr-oracle delegation' (default,
+# the committed archive, copied to crates/airbender-crypto-c/libairbender_crypto_c.a),
+# 'delegation', 'csr-oracle' or ''
 sh crates/airbender-crypto-c/build-rv32.sh
 ```
 
@@ -105,10 +107,28 @@ its startup, memory layout and stack; it needs no heap. The archive holds every 
 whole, `core` and `compiler_builtins` included, so it is several times the size of a linked
 guest, which `--gc-sections` reduces to what the exports reach (about 1 MB of code).
 
-`build-stable.sh` builds the same archives with a stable toolchain (`TOOLCHAIN`, default
-1.99.1) instead of the pinned nightly, with `RUSTC_BOOTSTRAP=1` for the crates' nightly
-features; `native`, `rv32` or nothing for both. The tests run on the pinned nightly only, so an
-archive from another compiler is untested.
+The RV32 archive is reproducible, in the way of Airbender's verifier guests
+(`zksync-airbender/tools/reproduce`): the same commit gives the same bytes on any host and in
+any checkout, and `crates/airbender-crypto-c/libairbender_crypto_c.a` is committed. After
+`build-rv32.sh`, `git status` must show it unchanged. The script
+
+- builds with a pinned stable toolchain (`TOOLCHAIN`, default 1.99.1, the one of the verifier
+  guests; `RUSTC_BOOTSTRAP=1` for the crates' nightly features) and the dependencies of
+  `Cargo.lock`. rustup installs the toolchain's `riscv32i-unknown-none-elf` target and
+  `llvm-tools` on first use;
+- pins cargo's `-C metadata` with `rustc_wrapper.sh`: cargo derives it from the checkout path
+  and the host triple, it ends up in every mangled symbol name, and the order of the symbols
+  decides where the functions and constants land;
+- remaps the checkout root, the toolchain sysroot, the cargo registry and the cargo git
+  checkouts to fixed prefixes in the embedded paths (panic locations), and builds one codegen
+  unit without debug info;
+- writes the archive again with deterministic headers, its members under names without cargo's
+  hash, and without their `.comment` sections (the compiler's build strings).
+
+`build-stable.sh` also builds the native archive with that stable toolchain instead of the
+pinned nightly; `native`, `rv32` or nothing for both. The native tests run on the pinned nightly
+only, so a native archive from another compiler is untested; the RV32 test runs the archives of
+`build-rv32.sh`.
 
 ## Tests
 
@@ -120,8 +140,10 @@ python3 crates/airbender-crypto-c/tests/rv32-runtime.py --all
 
 `c-abi.sh` links `tests/abi.c` as C11 and C++11 against the native archive and checks the
 RV32 struct layouts. `rv32-runtime.py` records the tape of `tests/runtime.c` natively, then
-builds the fixture for each RV32 configuration and runs it on the FullUnsigned machine through
-`airbender-host/tests/crypto_c_rv32_runtime.rs`: the results must match the native ones, the tape must
-be read exactly, and a tampered tape must trap or change nothing. Linking the guest also checks
-that none of its live code can allocate (see `c-runtime`). Both need clang; the RV32
+builds the fixture for each RV32 configuration (with `build-rv32.sh`) and runs it on the
+FullUnsigned machine through `airbender-host/tests/crypto_c_rv32_runtime.rs`, where Airbender's
+`QueryDispatcher` with `airbender_crypto::hints::CryptoHints` serves the guest's queries, as a
+host does: the results must match the native ones, the answers served must be the recorded tape
+and be read exactly, and a tampered answer must trap or change nothing. Linking the guest also
+checks that none of its live code can allocate (see `c-runtime`). Both need clang; the RV32
 test also needs the pinned toolchain's `llvm-tools-preview`.

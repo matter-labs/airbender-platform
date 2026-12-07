@@ -2,23 +2,27 @@ use crate::k256::FieldBytes;
 use cfg_if::cfg_if;
 use core::ops::{AddAssign, MulAssign, SubAssign};
 
-#[cfg(any(target_arch = "riscv32", test, bigint_ops))]
+#[cfg(any(target_arch = "riscv32", test, bigint_delegation))]
 mod field_10x26;
-#[cfg(any(target_arch = "riscv32", test, bigint_ops))]
+#[cfg(any(target_arch = "riscv32", test, bigint_delegation))]
 mod mod_inv32;
 
-// With the 4x64 field this one computes the constants only, at compile time
+// With the 4x64 field this one computes the constants only, at compile time, and without that
+// field it is built for the tests alone
 // TODO: Investigate the correct approach to avoid warning here
-#[cfg_attr(secp256k1_field_4x64, allow(dead_code))]
-#[cfg(any(target_pointer_width = "64", test, proving))]
+#[allow(dead_code)]
+#[cfg(any(secp256k1_field_4x64, test))]
 mod field_5x52;
-#[cfg(any(target_pointer_width = "64", test, proving))]
+// Also under `field_inverse`, on every 64-bit target
+#[cfg(any(target_pointer_width = "64", test))]
 pub(crate) mod mod_inv64;
 
-// never on `riscv64`: its guest has no delegation, and does not emulate one
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod field_8x32;
 
+// Without `secp256k1_field_4x64` it is built for its own tests alone
+// TODO: Investigate the correct approach to avoid warning here
+#[cfg_attr(not(secp256k1_field_4x64), allow(dead_code))]
 #[cfg(any(secp256k1_field_4x64, test))]
 mod field_4x64;
 
@@ -26,14 +30,14 @@ mod field_4x64;
 // 4x64 field it wraps the constants only.
 // TODO: Investigate the correct approach to avoid warning here
 #[cfg_attr(secp256k1_field_4x64, allow(dead_code))]
-#[cfg(all(debug_assertions, not(bigint_ops)))]
+#[cfg(all(debug_assertions, not(bigint_delegation)))]
 mod field_impl;
 
 // The element of the computations (`FieldElementImpl`), of the constants computed at compile
 // time (`FieldElementImplConst`, a portable representation with `const` arithmetic) and of the
 // precomputed tables (`FieldStorageImpl`). See `build.rs` for the cfgs.
 cfg_if! {
-    if #[cfg(bigint_ops)] {
+    if #[cfg(bigint_delegation)] {
         // The stored form is the delegated element itself (Montgomery form, 32-byte aligned),
         // so precomputed tables are used in place, without a conversion or a copy
         use field_10x26::FieldElement10x26 as FieldElementImplConst;
@@ -115,7 +119,7 @@ impl FieldElementConst {
     pub(crate) const fn to_storage(self) -> FieldStorage {
         // Storage is read into the runtime element as is, and the delegation-based one
         // is in Montgomery form
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             // 2^256 mod p
             const R: FieldElementConst = FieldElementConst::from_bytes_unchecked(&[
@@ -285,10 +289,7 @@ impl FieldElement {
     #[cfg(secp256k1_field_4x64)]
     #[inline(always)]
     pub(crate) fn from_canonical_limbs(limbs: [u64; 4]) -> Option<Self> {
-        match FieldElementImpl::from_canonical_limbs(limbs) {
-            Some(element) => Some(Self(element)),
-            None => None,
-        }
+        FieldElementImpl::from_canonical_limbs(limbs).map(Self)
     }
 
     /// The little-endian limbs of the canonical integer

@@ -37,6 +37,9 @@
 //!   no borrow, and one conditional `-p R`, needed only if `8 p >= R` (`Params::fold`), brings
 //!   it below `p R`.
 
+// The limb loops carry along several arrays at once: indices say that plainer than iterators
+#![allow(clippy::needless_range_loop)]
+
 /// `a * b + c + d`: the low and the high words. It does not overflow:
 /// `(2^64 - 1)² + 2 (2^64 - 1) = 2^128 - 1`.
 #[inline(always)]

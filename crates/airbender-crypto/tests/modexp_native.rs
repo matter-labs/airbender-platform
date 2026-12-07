@@ -1,5 +1,5 @@
 //! ModExp without `cfg(test)`, on the arithmetic of the build (plain `u64` limbs, or the
-//! emulated bigint delegation with `bigint_ops`): the vectors through both paths, with tapes
+//! emulated bigint delegation with `bigint_delegation`): the vectors through both paths, with tapes
 //! that must match the unit tests' and replay; operands of every size class against the path
 //! without hints and `num-bigint`, with the hints of the real oracle side; and tapes with wrong
 //! answers, which must be rejected.
@@ -18,7 +18,7 @@ mod modexp {
     use std::collections::VecDeque;
     use std::sync::{Mutex, MutexGuard};
 
-    /// The emulated delegation of a build with `bigint_ops` keeps one scratch space for the
+    /// The emulated delegation of a build with `bigint_delegation` keeps one scratch space for the
     /// process: the tests take turns
     static SERIAL: Mutex<()> = Mutex::new(());
 

@@ -1,18 +1,23 @@
 #[cfg(not(target_endian = "little"))]
 compile_error!("invalid arch - only intended for LE machines");
 
-#[cfg(all(target_arch = "riscv32", feature = "keccak_special5"))]
+// The permutation: the keccak delegation where it is real (`keccak_delegation` on `riscv32`),
+// and its software model otherwise, which is the emulation of the delegation off `riscv32` and
+// the software permutation of a build without the feature.
+#[cfg(all(keccak_delegation, not(emulated_keccak_delegation)))]
 mod precompile;
-#[cfg(all(target_arch = "riscv32", feature = "keccak_special5"))]
+#[cfg(all(keccak_delegation, not(emulated_keccak_delegation)))]
 pub(crate) use self::precompile::keccak_f1600;
 
 #[cfg(any(
-    not(all(target_arch = "riscv32", feature = "keccak_special5")),
+    not(keccak_delegation),
+    emulated_keccak_delegation,
     feature = "testing",
 ))]
 mod precompile_logic_simulator;
 #[cfg(any(
-    not(all(target_arch = "riscv32", feature = "keccak_special5")),
+    not(keccak_delegation),
+    emulated_keccak_delegation,
     feature = "testing",
 ))]
 pub(crate) use self::precompile_logic_simulator::keccak_f1600;
@@ -284,11 +289,13 @@ impl<const SHA3: bool> MiniDigest for Keccak256Core<SHA3> {
     }
 }
 
-#[cfg(all(target_arch = "riscv32", bigint_ops))]
+#[cfg(all(target_arch = "riscv32", bigint_delegation))]
 static ZERO_WORD: crate::BigInt<4> = crate::BigInt::<4>::zero();
 
 impl<const SHA3: bool> Keccak256Core<SHA3> {
-    #[cfg(all(target_arch = "riscv32", bigint_ops))]
+    #[cfg(all(target_arch = "riscv32", bigint_delegation))]
+    // The unrolled loop advances `ptr` after its last call too
+    #[allow(unused_assignments)]
     #[inline(always)]
     fn reset_state(&mut self) {
         // We know that our state is overaligned, so we can do memcpy via precompile.
@@ -307,7 +314,7 @@ impl<const SHA3: bool> Keccak256Core<SHA3> {
 
     /// Zero the state with inline stores: a plain loop (or `fill`) is recognized as `memset`
     /// and becomes a call, that costs more than the stores themselves
-    #[cfg(not(all(target_arch = "riscv32", bigint_ops)))]
+    #[cfg(not(all(target_arch = "riscv32", bigint_delegation)))]
     #[inline(always)]
     fn reset_state(&mut self) {
         for dst in self.state.0.iter_mut() {

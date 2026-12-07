@@ -127,7 +127,7 @@ Or with the GPU backend (requires [compatible hardware](#proving-hardware)):
 ```sh
 cargo airbender prove ./dist/app/app.bin --input ./input.hex --output ./proof.bin --backend gpu --level base
 cargo airbender generate-vk ./dist/app/app.bin --output ./vk.bin --level base
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin
 ```
 
 Real proving defaults to 100-bit security. Add `--security 80` to both `prove` and `generate-vk` only when you need legacy 80-bit artifacts.

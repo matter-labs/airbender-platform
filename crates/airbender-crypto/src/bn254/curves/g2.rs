@@ -1,8 +1,8 @@
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use crate::ark_ff::MontFp;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::BigInt as ScalarBigInt;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 #[cfg(test)]
 use ark_ec::AffineRepr;
@@ -11,7 +11,7 @@ use ark_ec::{
     scalar_mul::glv::GLVConfig,
     short_weierstrass::{Affine, Projective},
 };
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::BigInt as ScalarBigInt;
 #[cfg(test)]
 use ark_ff::Field;

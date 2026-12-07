@@ -360,14 +360,14 @@ mod in_process {
     }
 }
 
-/// Runs `f` with a recorder of the tape that a querier with the fields of this build reads when
-/// it runs the same computation: the tape of the guest with the bigint delegation in a build
-/// with `cfg(bigint_ops)`, the native one otherwise (the fields of a 64-bit guest without the
+/// Runs `f` with a recorder of the tape that a querier with the fields of this build reads when it
+/// runs the same computation: the tape of the guest with the bigint delegation in a build with
+/// `cfg(bigint_delegation)`, the native one otherwise (the fields of a 64-bit guest without the
 /// delegation). The two differ wherever the representations do, as for a bls12-381 element.
 pub(crate) fn record_build_tape<R>(
     f: impl FnOnce(&mut crate::hints::RecordingHintOracle) -> R,
 ) -> (R, Vec<u32>) {
-    let target = if cfg!(bigint_ops) {
+    let target = if cfg!(bigint_delegation) {
         crate::hints::HintTarget::Guest
     } else {
         crate::hints::HintTarget::Native

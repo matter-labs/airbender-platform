@@ -65,7 +65,12 @@ pub fn verify_proof(
         ));
     }
 
-    let proof_level = ProverLevel::from_proof_target(proof.target);
+    let proof_level = ProverLevel::from_proof_target(proof.target).ok_or_else(|| {
+        HostError::Verification(format!(
+            "proof target {:?} is not a level the host proves or verifies",
+            proof.target
+        ))
+    })?;
     if proof_level != vk.level {
         return Err(HostError::Verification(format!(
             "proof level {proof_level:?} does not match verification key level {:?}",

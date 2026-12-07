@@ -27,7 +27,7 @@ default = []
 # RV32 only: hints through the non-determinism CSR, from a tape recorded natively, with or
 # without `delegation`. Native builds ignore it.
 csr-oracle = ["airbender-crypto/hinted_operations"]
-# RV32 only: delegated big-integer arithmetic.
+# RV32 only: the delegations of the guest (big-integer arithmetic, Keccak, Blake2s).
 delegation = ["airbender-crypto/proving"]
 # RV32 only: airbender-rt's panic and allocation-error handlers for C guests, and a global
 # allocator that traps (nothing allocates; `alloc` is only linked). Leave off in Rust guests

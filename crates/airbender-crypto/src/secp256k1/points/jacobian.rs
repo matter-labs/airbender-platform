@@ -21,13 +21,17 @@ impl JacobianConst {
 
     const X_MAGNITUDE_MAX: u32 = 4;
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const Y_MAGNITUDE_MAX: u32 = 4;
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const Z_MAGNITUDE_MAX: u32 = 1;
 
     #[inline(always)]
     pub(super) const fn assert_verify(&self) {
-        #[cfg(all(debug_assertions, not(bigint_ops)))]
+        #[cfg(all(debug_assertions, not(bigint_delegation)))]
         {
             debug_assert!(self.x.0.magnitude <= Self::X_MAGNITUDE_MAX);
             debug_assert!(self.y.0.magnitude <= Self::Y_MAGNITUDE_MAX);

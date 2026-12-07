@@ -1,6 +1,6 @@
 //! The base field in four saturated 64-bit limbs, for 64-bit targets without the bigint
-//! delegation (hosts, and the RV64 guest, whose machine multiplies with `MUL` and `MULHU` only:
-//! everything here is unsigned).
+//! delegation (hosts, and the RV64 Binbender guest, whose machine multiplies with `MUL` and `MULHU`
+//! only: everything here is unsigned).
 //!
 //! `p = 2^256 - C` with `C = 2^32 + 977`. An element is any representative of its residue below
 //! `2^256`: the canonical one, or for the residues below `C` also that plus `p` (the "weak" form,
@@ -668,8 +668,8 @@ impl FieldElement4x64 {
     }
 
     /// `self^(p - 2)`, the inverse (zero for zero) by multiplications only: what the machine of
-    /// the RV64 guest can do, as the safegcd needs signed double-width products
-    #[cfg_attr(not(any(target_arch = "riscv64", test)), allow(dead_code))]
+    /// the RV64 Binbender guest can do, as the safegcd needs signed double-width products
+    #[cfg_attr(not(any(binbender_guest, test)), allow(dead_code))]
     pub(super) fn invert_by_exponentiation_in_place(&mut self) {
         let x1 = *self;
 
@@ -725,10 +725,10 @@ impl FieldElement4x64 {
     /// The inverse, zero for zero
     #[inline(always)]
     pub(super) fn invert_in_place(&mut self) {
-        #[cfg(target_arch = "riscv64")]
+        #[cfg(binbender_guest)]
         self.invert_by_exponentiation_in_place();
 
-        #[cfg(not(target_arch = "riscv64"))]
+        #[cfg(not(binbender_guest))]
         {
             self.0 = crate::field_inverse::inverse_words(
                 canonical(&self.0),

@@ -1,7 +1,7 @@
 use super::super::*;
 use super::*;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 use ark_ec::{
     hashing::curve_maps::{swu::SWUConfig, wb::IsogenyMap},
@@ -10,7 +10,7 @@ use ark_ec::{
         CurveConfig,
     },
 };
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 
 type G2Affine = Affine<SwuIsoConfig>;

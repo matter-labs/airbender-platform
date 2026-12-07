@@ -1,10 +1,10 @@
 //! The big-integer arithmetic under the multi-digit path, one implementation for each kind of
-//! target, selected by `cfg(bigint_ops)` alone:
+//! target, selected by `cfg(bigint_delegation)` alone:
 //!
 //! - `delegated` (with it: RV32, and the hosts that emulate its delegation): a digit is 256 bits,
 //!   aligned for the bigint delegation, and every operation is a sequence of delegation calls;
-//! - `limbs` (without it: RV64 and the other hosts): a digit is one `u64` limb, and the
-//!   operations are carry chains over limb slices.
+//! - `limbs` (without it: the RV64 Binbender guest and the hosts): a digit is one `u64` limb, and
+//!   the operations are carry chains over limb slices.
 //!
 //! Both export the same items, and the path above (`bigint`) is written on them alone, in digits
 //! of whatever size:
@@ -26,14 +26,14 @@
 //! the answers in `u32` words; a digit of either size is a whole number of words, and
 //! `protocol_digits` rounds a length up to the request's unit.
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod delegated;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 mod limbs;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub(crate) use self::delegated::*;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub(crate) use self::limbs::*;
 
 /// `u64` limbs of a digit

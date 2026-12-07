@@ -1,13 +1,13 @@
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod scalar_delegation;
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 mod scalar64;
 
 use core::ops::{Mul, Neg};
 
 cfg_if::cfg_if! {
-    if #[cfg(bigint_ops)] {
+    if #[cfg(bigint_delegation)] {
         pub(super) use scalar_delegation::Scalar;
     } else {
         pub(super) use scalar64::Scalar;
@@ -26,6 +26,8 @@ const MODULUS: [u64; 4] = [
 ];
 
 /// MU = floor(2^512 / n)
+// TODO: Investigate the correct approach to avoid warning here
+#[allow(dead_code)]
 const MU: [u64; 5] = [
     0x012f_fd85_eedf_9bfe,
     0x4319_0552_df1a_6c21,

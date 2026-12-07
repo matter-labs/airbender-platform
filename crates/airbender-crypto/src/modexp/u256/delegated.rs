@@ -157,12 +157,12 @@ unsafe fn bigint_op_delegation_with_carry_bit(
     unsafe { bigint_op_delegation_with_carry_bit_raw(a.cast(), b.cast(), carry, op) }
 }
 
-#[cfg(not(any(test, emulated_delegation)))]
+#[cfg(not(any(test, emulated_bigint_delegation)))]
 static mut SCRATCH_FOR_MUT: MaybeUninit<DelegatedU256> = MaybeUninit::uninit();
 
 // A host that emulates the delegation computes on several threads at once, as tests do: one
 // scratch per thread, boxed as thread-locals are not 32-byte aligned on every host
-#[cfg(any(test, emulated_delegation))]
+#[cfg(any(test, emulated_bigint_delegation))]
 std::thread_local! {
     static SCRATCH_FOR_MUT: std::boxed::Box<core::cell::UnsafeCell<MaybeUninit<DelegatedU256>>> =
         std::boxed::Box::new(core::cell::UnsafeCell::new(MaybeUninit::uninit()));
@@ -211,14 +211,14 @@ unsafe fn write_into_ptr_unchecked(dst: *mut DelegatedU256, source: &DelegatedU2
 /// # Safety
 /// `operand` must be 32 bytes aligned and point to 32 bytes of accessible memory.
 unsafe fn copy_to_scratch(operand: *const DelegatedU256) -> *mut DelegatedU256 {
-    #[cfg(not(any(test, emulated_delegation)))]
+    #[cfg(not(any(test, emulated_bigint_delegation)))]
     #[allow(static_mut_refs)]
     unsafe {
         let _ = bigint_op_delegation(SCRATCH_FOR_MUT.as_mut_ptr(), operand, BigIntOps::MemCpy);
         SCRATCH_FOR_MUT.as_mut_ptr()
     }
 
-    #[cfg(any(test, emulated_delegation))]
+    #[cfg(any(test, emulated_bigint_delegation))]
     unsafe {
         let scratch = SCRATCH_FOR_MUT.with(|scratch| scratch.get().cast::<DelegatedU256>());
         let _ = bigint_op_delegation(scratch, operand, BigIntOps::MemCpy);

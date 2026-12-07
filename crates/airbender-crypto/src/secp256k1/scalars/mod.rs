@@ -5,18 +5,17 @@ use cfg_if::cfg_if;
 
 mod invert;
 
-#[cfg(all(target_pointer_width = "64", not(bigint_ops)))]
+#[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
 mod scalar64;
 
-#[cfg(all(target_pointer_width = "32", not(bigint_ops)))]
+#[cfg(all(target_pointer_width = "32", not(bigint_delegation)))]
 mod scalar32;
 
-// never on `riscv64`: its guest has no delegation, and does not emulate one
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub(crate) mod scalar32_delegation;
 
 cfg_if! {
-    if #[cfg(bigint_ops)] {
+    if #[cfg(bigint_delegation)] {
         use scalar32_delegation::ScalarInner;
     } else if #[cfg(target_pointer_width = "32")] {
         use scalar32::ScalarInner;
@@ -34,6 +33,8 @@ impl Scalar {
     pub const ZERO: Self = Self(ScalarInner::ZERO);
     pub const ONE: Self = Self(ScalarInner::ONE);
     #[cfg(test)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     pub(crate) const ORDER: Self = Self(ScalarInner::ORDER);
     /// Minus the eigenvalue `λ` of the endomorphism `(x, y) -> (β x, y)`
     pub(crate) const MINUS_LAMBDA: Self = Self(ScalarInner::MINUS_LAMBDA);
@@ -50,11 +51,11 @@ impl Scalar {
 
     /// The scalar of a big-endian integer, `None` if it is not below the order
     pub fn from_be_bytes_checked(bytes: &[u8; 32]) -> Option<Self> {
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             ScalarInner::from_be_bytes_checked(bytes).map(Self)
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             use crate::k256::elliptic_curve::PrimeField;
 
@@ -69,11 +70,11 @@ impl Scalar {
         let mut bytes = [0u8; 32];
         bytes[16..].copy_from_slice(&x.to_be_bytes());
         let inner = ScalarInner::from_be_bytes_unchecked(&bytes);
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             Self(inner.to_representation())
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             Self(inner)
         }
@@ -91,11 +92,11 @@ impl Scalar {
 
     /// The scalar of a big-endian integer, reduced modulo the order
     pub fn from_be_bytes_reduced(bytes: &[u8; 32]) -> Self {
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             Self(ScalarInner::from_be_bytes(bytes))
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             use crate::k256::elliptic_curve::ops::Reduce;
 
@@ -109,7 +110,7 @@ impl Scalar {
         self.0.to_be_bytes().into()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "secp256k1-static-context"))]
     pub(crate) fn from_repr(bytes: FieldBytes) -> Self {
         let bytes: [u8; 32] = bytes.into();
         Self(ScalarInner::from_be_bytes(&bytes))
@@ -150,11 +151,11 @@ impl Scalar {
     /// Whether the scalar is one: in the delegated representation one comparison, otherwise a
     /// subtraction and a zero check
     pub fn is_one(&self) -> bool {
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             self.0.is_one()
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             (*self - Self::ONE).is_zero()
         }
@@ -163,11 +164,11 @@ impl Scalar {
     /// Whether the scalar is minus one: in the delegated representation one comparison, otherwise
     /// an addition and a zero check
     pub fn is_minus_one(&self) -> bool {
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             self.0.is_minus_one()
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             (*self + Self::ONE).is_zero()
         }
@@ -278,7 +279,7 @@ mod tests {
     fn test_zero() {
         // The delegation scalar compares representations, and keeps them canonical: `ORDER` is
         // not one of them.
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             assert_eq!(Scalar::ZERO, Scalar::ORDER);
             assert!(Scalar::ORDER.is_zero());
@@ -328,7 +329,7 @@ mod tests {
             let (mut r1, mut r2) = k.decompose();
             let lambda = -Scalar::MINUS_LAMBDA;
 
-            #[cfg(bigint_ops)]
+            #[cfg(bigint_delegation)]
             {
                 r1 = Scalar(r1.0.to_representation());
                 r2 = Scalar(r2.0.to_representation());
@@ -336,7 +337,7 @@ mod tests {
 
             prop_assert_eq!(r1 + r2 * lambda, k);
 
-            #[cfg(bigint_ops)]
+            #[cfg(bigint_delegation)]
             {
                 r1 = Scalar(r1.0.to_integer());
                 r2 = Scalar(r2.0.to_integer());

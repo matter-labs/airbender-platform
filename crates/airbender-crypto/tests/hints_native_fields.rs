@@ -1,7 +1,7 @@
 //! The bn254 and bls12-381 field hints through the public API, on the fields of the build. Without
-//! `bigint_ops` those are the arkworks ones: a bls12-381 element is 6 limbs, `x 2^384`, and the
-//! oracle converts the guest's answers to `x 2^512`. With it the build has the representation of
-//! the guest, and the two targets of an answer coincide.
+//! `bigint_delegation` those are the arkworks ones: a bls12-381 element is 6 limbs, `x 2^384`, and
+//! the oracle converts the guest's answers to `x 2^512`. With it the build has the representation
+//! of the guest, and the two targets of an answer coincide.
 #![cfg(all(feature = "oracle_implementations", target_pointer_width = "64"))]
 
 use airbender_crypto::affine_glv::Divider;

@@ -6,11 +6,11 @@
 //! ([`FixedVec`]): nothing is allocated.
 //!
 //! Two independent choices shape a build. The hinted path exists with the hints
-//! (`hinted_operations`), on every target; without them [`modexp`] panics when given an oracle,
-//! as the precompiles do. The arithmetic under the hinted path is selected by `cfg(bigint_ops)`
-//! alone: the bigint delegation with it (RV32, and the hosts that emulate it), plain `u64`
-//! limbs without it (RV64 and the other hosts). The queries and their answers are the same on
-//! either, so one hint tape serves both.
+//! (`hinted_operations`), on every target; without them [`modexp`] panics when given an oracle, as
+//! the precompiles do. The arithmetic under the hinted path is selected by `cfg(bigint_delegation)`
+//! alone: the bigint delegation with it (RV32, and the hosts that emulate it), plain `u64` limbs
+//! without it (the RV64 Binbender guest and the hosts). The queries and their answers are the same
+//! on either, so one hint tape serves both.
 
 #[cfg(any(feature = "hinted_operations", test))]
 pub mod advice;
@@ -202,10 +202,10 @@ pub(crate) mod hex {
 mod tests {
     use super::test_vectors::MODEXP_VECTORS;
     use super::*;
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     use crate::bigint_delegation::delegation::DELEGATION_CALLS;
     use crate::hints::test_support::TapeOracle;
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     use crate::hints::RecordingHintOracle;
     use crate::hints::{record_hints, NoHints};
     use std::vec;
@@ -346,7 +346,7 @@ mod tests {
     }
 
     /// Bigint delegations of one advice-path call with honest hints.
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     fn delegations(base: &[u8], exp: &[u8], modulus: &[u8]) -> u64 {
         let mut oracle = RecordingHintOracle::new();
         DELEGATION_CALLS.with(|calls| calls.set(0));
@@ -356,7 +356,7 @@ mod tests {
 
     /// Delegations the single-digit path's `debug_assert!`s add (2, then a comparison, 3, per
     /// factor: 6 per multiplication and 3 per squaring); the golden counts are of release builds.
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     fn single_digit_debug_delegations(multiplications: usize, squarings: usize) -> u64 {
         if cfg!(debug_assertions) {
             2 + 6 * multiplications as u64 + 3 * squarings as u64
@@ -380,7 +380,7 @@ mod tests {
 
     /// Bigint delegations per call against zksync-os's RV32 counts, for moduli of 1 to 8 digits
     /// and exponents on both walks. These keep the guest's cost equal to zksync-os's.
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     #[test]
     fn delegation_counts_match_zksync_os() {
         const DIGITS: [usize; 5] = [1, 2, 3, 4, 8];
@@ -429,7 +429,7 @@ mod tests {
 
     /// As above, for zksync-os's `bench_modexp_shapes`: bases as long as the modulus (so an
     /// initial reduction), up to 32 digits.
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     #[test]
     fn delegation_counts_of_the_benchmark_shapes_match_zksync_os() {
         let exp_256 = pseudo_random(42, 32);

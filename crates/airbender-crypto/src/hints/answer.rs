@@ -11,10 +11,10 @@ use core::mem::MaybeUninit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HintTarget {
     /// A querier whose fields are the native ones (arkworks, the canonical secp256k1 integers): a
-    /// querier in this process, or the RISC-V guest without `bigint_ops` (`hinted_operations`
-    /// alone), which reads this representation too
+    /// querier in this process, or the RISC-V guest without `bigint_delegation`
+    /// (`hinted_operations` alone), which reads this representation too
     Native,
-    /// The RISC-V guest with `bigint_ops` (the proving target): the delegated representation
+    /// The RISC-V guest with `bigint_delegation` (the proving target): the delegated representation
     Guest,
 }
 

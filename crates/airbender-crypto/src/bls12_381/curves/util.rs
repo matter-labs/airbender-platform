@@ -2,9 +2,9 @@ use ark_ec::{short_weierstrass::Affine, AffineRepr};
 use ark_ff::PrimeField;
 use ark_serialize::SerializationError;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::BigInt;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::BigInt;
 
 use crate::bls12_381::{
@@ -70,7 +70,7 @@ impl EncodingFlags {
     }
 }
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
     let mut tmp = BigInt::new([0, 0, 0, 0, 0, 0]);
 
@@ -87,7 +87,7 @@ pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
     Fq::from_bigint(tmp)
 }
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
     let mut tmp = BigInt::new([0, 0, 0, 0, 0, 0, 0, 0]);
 

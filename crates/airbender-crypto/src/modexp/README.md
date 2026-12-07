@@ -36,10 +36,10 @@ Two independent choices:
 
 - `hinted_operations` makes the hinted path exist (`advice`), on every target. Without it
   `modexp` panics when given an oracle, as the precompiles do.
-- `cfg(bigint_ops)` (the feature, except on `riscv64`: see `build.rs`) selects the arithmetic
+- `cfg(bigint_delegation)` (the feature, on every target: see `build.rs`) selects the arithmetic
   under the hinted path, and nothing else. With it (RV32, and the hosts that emulate its
   delegation) values are 256-bit digits and every operation is a sequence of delegation calls
-  (`u256/delegated.rs`, `advice/arith/delegated.rs`). Without it (RV64 and the other hosts)
+  (`u256/delegated.rs`, `advice/arith/delegated.rs`). Without it (the RV64 Binbender guest and the hosts)
   values are `u64` limbs and the operations are carry chains (`u256/naive.rs`,
   `advice/arith/limbs.rs`): schoolbook rows, Karatsuba from 24 limbs, squares with each cross
   product once.
@@ -58,9 +58,9 @@ in `advice/bigint.rs`).
 
 ```sh
 cargo test -p airbender-crypto -- modexp
-cargo test -p airbender-crypto --features proving -- modexp
+cargo test -p airbender-crypto --features bigint_delegation -- modexp
 cargo test -p airbender-crypto --features oracle_implementations --test modexp_native
-cargo test -p airbender-crypto --features proving,oracle_implementations --test modexp_native
+cargo test -p airbender-crypto --features bigint_delegation,oracle_implementations --test modexp_native
 ```
 
 The first and third run the limb arithmetic, the others the delegated one on the host emulation

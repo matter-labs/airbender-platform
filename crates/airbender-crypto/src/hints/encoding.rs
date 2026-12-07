@@ -18,7 +18,7 @@ use core::mem::MaybeUninit;
 /// recursively), for guest operands and for answers on every target. Not the arkworks
 /// `to_base_prime_field_elements` order, which the delegated and native towers disagree on.
 pub trait HintEncoding: Field {
-    /// 64-bit limbs of a base field element on the guest with `bigint_ops` (the delegated
+    /// 64-bit limbs of a base field element on the guest with `bigint_delegation` (the delegated
     /// representation): 4 for bn254, 8 for bls12-381 (381 bits in 512)
     const LIMBS: usize;
     /// Base prime field components of an element

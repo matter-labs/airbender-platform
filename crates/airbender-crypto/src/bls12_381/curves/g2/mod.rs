@@ -12,9 +12,9 @@ use ark_ec::{
 use ark_ff::{AdditiveGroup, Field, One, PrimeField, Zero};
 use ark_serialize::{Compress, SerializationError};
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::{BigIntMacro as BigInt, MontFp};
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::{BigInt, MontFp};
 
 use super::{

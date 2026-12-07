@@ -2,11 +2,11 @@
 //! longer one on the multi-digit path (`bigint`), both walking the exponent as `exponent` does.
 //!
 //! One algorithm for every target: what is asked, what is answered and what is checked do not
-//! depend on the arithmetic under it, which is selected by `cfg(bigint_ops)` alone: the 256-bit
-//! values of the single-digit path in `modexp::u256`, the digits of the multi-digit path in
-//! `arith`. With the delegation both are sequences of delegation calls; without it (RV64, and
-//! hosts built without `bigint_ops`) both are carry chains on `u64` limbs. The queries, and so
-//! the hint tape, are the same on either.
+//! depend on the arithmetic under it, which is selected by `cfg(bigint_delegation)` alone: the
+//! 256-bit values of the single-digit path in `modexp::u256`, the digits of the multi-digit path in
+//! `arith`. With the delegation both are sequences of delegation calls; without it (the RV64
+//! Binbender guest, and hosts built without `bigint_delegation`) both are carry chains on `u64`
+//! limbs. The queries, and so the hint tape, are the same on either.
 
 use bigint::ModexpAdvisor;
 
@@ -647,5 +647,7 @@ mod test {
         modulus[512] = 1; // 2^4096 + 1
 
         let result = delegated_modexp_with_naive_advisor(&base, &[2], &modulus);
+        // `2^4096 = -1` modulo `2^4096 + 1`: its square is one
+        assert_eq!(BigUint::from_bytes_be(&result), BigUint::from(1u8));
     }
 }

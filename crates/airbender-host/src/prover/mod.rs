@@ -42,11 +42,14 @@ impl ProverLevel {
         }
     }
 
-    pub(crate) fn from_proof_target(target: ProofTarget) -> Self {
+    /// The level of a proof made for `target`, or `None` for the pipeline's targets past the
+    /// recursion (the compression chain and the L1 wrap), which the host does not produce.
+    pub(crate) fn from_proof_target(target: ProofTarget) -> Option<Self> {
         match target {
-            ProofTarget::Base => ProverLevel::Base,
-            ProofTarget::RecursionUnrolled => ProverLevel::RecursionUnrolled,
-            ProofTarget::RecursionUnified => ProverLevel::RecursionUnified,
+            ProofTarget::Base => Some(ProverLevel::Base),
+            ProofTarget::RecursionUnrolled => Some(ProverLevel::RecursionUnrolled),
+            ProofTarget::RecursionUnified => Some(ProverLevel::RecursionUnified),
+            ProofTarget::Compression | ProofTarget::L1 => None,
         }
     }
 }

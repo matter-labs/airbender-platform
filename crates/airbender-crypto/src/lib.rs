@@ -9,13 +9,50 @@
 // The crate is `no_std`, so `context.rs`'s `use alloc::boxed::Box` needs the
 // crate linked explicitly. Without this, `--features alloc` does not build at all.
 // Tests use `alloc` too (the oracle side of `hints`).
-// The emulation of the bigint delegation on a host keeps its scratch space per thread
+// The emulation of the bigint delegation (off `riscv32`) keeps its scratch space per thread
 // (`std::thread_local!`): a host process computes on several threads, the guest on one. The
 // `std` feature links `std` too, for `hints` to tell that a panic is unwinding.
 #[cfg(any(feature = "alloc", test))]
 extern crate alloc;
-#[cfg(all(any(feature = "std", emulated_delegation), not(test)))]
+#[cfg(all(any(feature = "std", emulated_bigint_delegation), not(test)))]
 extern crate std;
+
+// The blake2s delegation is implemented by Airbender's `blake2s_u32` for the 32-bit RISC-V
+// machine, and nothing here emulates it: the feature selects it for that machine only.
+#[cfg(all(blake_delegation, not(target_arch = "riscv32")))]
+compile_error!(
+    "the `blake_delegation` feature is the blake2s delegation of the 32-bit RISC-V machine and \
+     is not emulated: it builds for `riscv32` only (`proving` enables it; on another target \
+     select `bigint_delegation` and `keccak_delegation`, which are emulated there)"
+);
+#[cfg(all(emulated_bigint_delegation, target_os = "none"))]
+compile_error!(
+    "the emulation of the bigint delegation keeps its scratch space per thread and needs `std`: \
+     off `riscv32`, `bigint_delegation` builds for targets with an operating system only"
+);
+
+// The features of the RV64 machine of Binbender: for `riscv64` only (`build.rs` sets their cfgs
+// for that target alone, so the checks are on the features), and for a build that takes no
+// delegation of the Airbender machine.
+#[cfg(all(feature = "binbender_guest", not(target_arch = "riscv64")))]
+compile_error!(
+    "the `binbender_guest` feature selects the paths of a guest of the RV64 machine of \
+     Binbender: it builds for `riscv64` only"
+);
+#[cfg(all(feature = "binbender_keccak_delegation", not(target_arch = "riscv64")))]
+compile_error!(
+    "the `binbender_keccak_delegation` feature selects the Keccak-256 of the RV64 machine of \
+     Binbender, which is not emulated: it builds for `riscv64` only"
+);
+#[cfg(all(
+    feature = "binbender_guest",
+    any(bigint_delegation, keccak_delegation, blake_delegation)
+))]
+compile_error!(
+    "`binbender_guest` and `binbender_keccak_delegation` select the RV64 machine of Binbender, \
+     which has none of the delegations of the Airbender machine: do not combine them with \
+     `bigint_delegation`, `keccak_delegation`, `blake_delegation` or `proving`"
+);
 
 // Compile-time checks of the memory layout of the extension field towers and of the affine points,
 // which are not `repr(C)`: oracles read these values where they are in the memory of the RISC-V
@@ -48,20 +85,15 @@ macro_rules! assert_affine_layout {
     };
 }
 pub mod affine_glv;
-// The bigint delegation, its emulation and what is built on them (the delegated fields here;
-// elsewhere the secp256k1 and secp256r1 fields and scalars of the delegation, the delegated
-// digits and the hinted path of ModExp, the delegated hashes) do not exist on `riscv64`, whose
-// guest has no delegation and must not carry its emulation either: nothing there can select
-// them (see `build.rs`), and a cfg that tried to would not compile.
+// The fields of the bigint delegation, for the builds that select it (see `build.rs`) and for
+// the tests, which compare them with the software ones.
 #[allow(clippy::all)]
 #[allow(unused_imports)]
-#[cfg(all(
-    not(target_arch = "riscv64"),
-    any(bigint_ops, feature = "testing", test)
-))]
+#[cfg(any(bigint_delegation, feature = "testing", test))]
 pub mod ark_ff_delegation;
+// The bigint delegation: the operation itself on `riscv32` with `bigint_delegation`, and its
+// software model in every other build, behind `bigint_op_delegation_raw`.
 #[allow(clippy::all)]
-#[cfg(not(target_arch = "riscv64"))]
 #[allow(unused_imports, dead_code)]
 mod bigint_delegation;
 pub mod blake2f;
@@ -74,7 +106,7 @@ pub mod bytes32;
 #[cfg(test)]
 mod delegation_counts;
 pub(crate) mod extension_tower;
-#[cfg(any(target_pointer_width = "64", test, proving))]
+#[cfg(any(target_pointer_width = "64", test))]
 pub mod field_inverse;
 pub mod hinted_ops;
 pub mod hints;
@@ -101,19 +133,18 @@ pub mod sha3;
 
 pub use k256 as rust_k256;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub use self::ark_ff_delegation::{BigInt, BigInteger};
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub use self::ark_ff::{BigInt, BigInteger};
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub use crate::ark_ff_delegation::Fp;
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub use ark_ff::Fp;
 
-#[cfg(not(target_arch = "riscv64"))]
 mod raw_delegation_interface;
 
 pub use blake2 as blake2_ext;
@@ -122,7 +153,6 @@ pub use ark_ec;
 pub use ark_ff;
 pub use ark_serialize;
 
-#[cfg(not(target_arch = "riscv64"))]
 pub use self::raw_delegation_interface::{
     bigint_op_delegation_raw, bigint_op_delegation_with_carry_bit_raw,
 };
@@ -132,7 +162,6 @@ pub use self::raw_delegation_interface::{
 pub fn init_lib() {}
 
 /// The operations of the bigint delegation
-#[cfg(not(target_arch = "riscv64"))]
 #[derive(Clone, Copy)]
 pub enum BigIntOps {
     Add = 0,

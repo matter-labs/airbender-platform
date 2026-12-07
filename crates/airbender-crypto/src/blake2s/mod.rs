@@ -1,34 +1,21 @@
-#[cfg(not(any(
-    all(feature = "single_round_with_control", target_arch = "riscv32"),
-    proving
-)))]
+// Blake2s-256: the `blake2` crate, or, with `blake_delegation`, the delegation of the round
+// function through Airbender's `blake2s_u32`. The delegation is for `riscv32` only and is not
+// emulated (see `lib.rs`).
+#[cfg(not(blake_delegation))]
 mod naive;
-
-#[cfg(not(any(
-    all(feature = "single_round_with_control", target_arch = "riscv32"),
-    proving
-)))]
+#[cfg(not(blake_delegation))]
 pub use naive::Blake2s256;
 
-#[cfg(all(
-    not(target_arch = "riscv64"),
-    any(
-        all(feature = "single_round_with_control", target_arch = "riscv32"),
-        proving
-    )
-))]
+#[cfg(blake_delegation)]
 mod delegated_extended;
-
-#[cfg(any(
-    all(feature = "single_round_with_control", target_arch = "riscv32"),
-    proving
-))]
+#[cfg(blake_delegation)]
 pub use delegated_extended::{initialize_blake2s_delegation_context, Blake2s256};
 
-#[cfg(feature = "single_round_with_control")]
+// The Merkle path hasher over the node compression of the delegation. The tests build it on
+// every target, over the software implementation of `blake2s_u32` (a dev-dependency).
+#[cfg(any(blake_delegation, test))]
 mod path_hasher;
-
-#[cfg(feature = "single_round_with_control")]
+#[cfg(any(blake_delegation, test))]
 pub use path_hasher::Blake2sPathHasher;
 
 // Multiple tests to compare delegation blake with external implementation.

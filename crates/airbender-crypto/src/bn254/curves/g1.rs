@@ -1,6 +1,6 @@
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::BigInt as ScalarBigInt;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 use ark_ec::{
     bn,
@@ -9,9 +9,9 @@ use ark_ec::{
     short_weierstrass::{Affine, Projective},
     AffineRepr,
 };
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::BigInt as ScalarBigInt;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 use ark_ff::{AdditiveGroup, Field, PrimeField, Zero};
 use ruint::aliases::U512;
@@ -138,7 +138,7 @@ pub fn add_affine_with_divider<D: crate::affine_glv::Divider<Fq>>(
 /// canonical), where `from_sign_and_limbs` would run arkworks' software multiplication.
 #[inline(always)]
 fn scalar_from_limbs(scalar: &[u64]) -> Fr {
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     if scalar.len() <= 4 {
         let mut repr = <Fr as PrimeField>::BigInt::default();
         repr.as_mut()[..scalar.len()].copy_from_slice(scalar);

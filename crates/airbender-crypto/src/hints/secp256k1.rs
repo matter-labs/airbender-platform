@@ -7,7 +7,6 @@ use super::request::{send_field_hint_query, FieldHintOp};
 use crate::secp256k1::field::FieldElement;
 use crate::secp256k1::scalars::Scalar;
 use crate::secp256k1::{Affine, RecoveryWitness};
-#[cfg(not(target_arch = "riscv64"))]
 use crate::{bigint_op_delegation_raw, BigIntOps};
 use airbender_oracle::{MemoryOracle, OracleError};
 #[cfg(any(feature = "oracle_implementations", test))]
@@ -76,10 +75,11 @@ fn words_of_be_bytes(bytes: &[u8; 32]) -> [u32; 8] {
 
 /// A secp256k1 `FieldElement` (modulo `p`) or `Scalar` (modulo `n`) in the hints. Operands are
 /// read in place; answers are 8 little-endian `u32` words in the querier's representation:
-/// - on the guest with `bigint_ops`, the Montgomery form `x 2^256 mod m`, which is both types'
-///   memory layout there (checked at compile time). Operands may be any 256-bit representative;
-///   answers are written straight into the destination and checked to be below the modulus.
-/// - otherwise (natively, and on the guest without `bigint_ops`), the canonical integer. On
+/// - on the guest with `bigint_delegation`, the Montgomery form `x 2^256 mod m`, which is both
+///   types' memory layout there (checked at compile time). Operands may be any 256-bit
+///   representative; answers are written straight into the destination and checked to be below the
+///   modulus.
+/// - otherwise (natively, and on the guest without `bigint_delegation`), the canonical integer. On
 ///   64-bit targets those words are the limbs of a `FieldElement` (`field_4x64`), whose operands
 ///   may be any 256-bit representative too; a `Scalar` goes through the type's API.
 pub trait Secp256k1Element: Copy {
@@ -155,21 +155,16 @@ pub trait Secp256k1Element: Copy {
     /// # Safety
     ///
     /// `words` must be valid for reads and writes, and 32-byte aligned: a delegation operand.
-    // not on `riscv64`, which has no delegation and no emulation of one
-    #[cfg(not(target_arch = "riscv64"))]
     unsafe fn validate<E: OracleError>(words: *mut [u32; 8]) -> Result<(), E>;
 }
 
 /// A 32-byte aligned operand of the bigint delegation. As an immutable static it lands in
 /// `.rodata`, which the linker places above the ROM bound.
-#[cfg(not(target_arch = "riscv64"))]
 #[repr(C, align(32))]
 struct DelegationOperand([u32; 8]);
 
-#[cfg(not(target_arch = "riscv64"))]
 static FIELD_MODULUS: DelegationOperand =
     DelegationOperand(<FieldElement as Secp256k1Element>::MODULUS);
-#[cfg(not(target_arch = "riscv64"))]
 static SCALAR_MODULUS: DelegationOperand = DelegationOperand(<Scalar as Secp256k1Element>::MODULUS);
 
 /// Checks the value at `words` is below `modulus`: subtracting the modulus borrows exactly then,
@@ -178,7 +173,6 @@ static SCALAR_MODULUS: DelegationOperand = DelegationOperand(<Scalar as Secp256k
 /// # Safety
 ///
 /// `words` must be valid for reads and writes, and 32-byte aligned.
-#[cfg(not(target_arch = "riscv64"))]
 #[inline(always)]
 unsafe fn check_below_with_delegation<E: OracleError>(
     words: *mut [u32; 8],
@@ -247,7 +241,6 @@ impl Secp256k1Element for FieldElement {
         Self::from_canonical_limbs(*limbs)
     }
 
-    #[cfg(not(target_arch = "riscv64"))]
     unsafe fn validate<E: OracleError>(words: *mut [u32; 8]) -> Result<(), E> {
         // SAFETY: guaranteed by the caller
         unsafe { check_below_with_delegation(words, &FIELD_MODULUS) }
@@ -280,7 +273,6 @@ impl Secp256k1Element for Scalar {
         self
     }
 
-    #[cfg(not(target_arch = "riscv64"))]
     unsafe fn validate<E: OracleError>(words: *mut [u32; 8]) -> Result<(), E> {
         // SAFETY: guaranteed by the caller
         unsafe { check_below_with_delegation(words, &SCALAR_MODULUS) }
@@ -301,7 +293,7 @@ fn read_secp256k1_element<'a, T: Secp256k1Element, O: MemoryOracle>(
     oracle: &mut O,
     dst: &'a mut MaybeUninit<T>,
 ) -> Result<&'a mut T, O::Error> {
-    #[cfg(all(target_arch = "riscv32", bigint_ops))]
+    #[cfg(all(target_arch = "riscv32", bigint_delegation))]
     {
         // `validate` relies on the element being its Montgomery words, 32-byte aligned
         const { assert!(T::IS_MONTGOMERY_WORDS && core::mem::align_of::<T>() >= 32) };
@@ -313,7 +305,7 @@ fn read_secp256k1_element<'a, T: Secp256k1Element, O: MemoryOracle>(
             Ok(dst.assume_init_mut())
         }
     }
-    #[cfg(not(all(target_arch = "riscv32", bigint_ops)))]
+    #[cfg(not(all(target_arch = "riscv32", bigint_delegation)))]
     {
         // the words two at a time, in registers: one advice word each on the packed transport
         let mut limbs = [0u64; 4];
@@ -337,7 +329,7 @@ fn read_secp256k1_quotient<'a, O: MemoryOracle>(
     oracle: &mut O,
     dst: &'a mut MaybeUninit<FieldElement>,
 ) -> Result<&'a mut FieldElement, O::Error> {
-    #[cfg(all(target_arch = "riscv32", bigint_ops))]
+    #[cfg(all(target_arch = "riscv32", bigint_delegation))]
     {
         const {
             assert!(
@@ -362,7 +354,7 @@ fn read_secp256k1_quotient<'a, O: MemoryOracle>(
         }
         Ok(dst.write(FieldElement::from_limbs(limbs)))
     }
-    #[cfg(not(any(all(target_arch = "riscv32", bigint_ops), secp256k1_field_4x64)))]
+    #[cfg(not(any(all(target_arch = "riscv32", bigint_delegation), secp256k1_field_4x64)))]
     {
         read_secp256k1_element(oracle, dst)
     }
@@ -406,7 +398,7 @@ pub struct RecoveryRequest {
 }
 
 // The guest sends the five elements as their Montgomery words, back to back.
-#[cfg(all(target_arch = "riscv32", bigint_ops))]
+#[cfg(all(target_arch = "riscv32", bigint_delegation))]
 const _: () = assert!(core::mem::size_of::<RecoveryRequest>() == 5 * 32);
 
 impl RecoveryRequest {
@@ -648,10 +640,10 @@ impl<'a, O: MemoryOracle> Secp256k1HooksWithOracle<'a, O> {
 mod tests {
     use super::*;
     use crate::hints::test_support::{lying_oracle, lying_oracle_last_word, TapeOracle};
-    use crate::hints::{HintError, QuerierMemory};
+    use crate::hints::HintError;
     use crate::oracle_common::RecordingHintOracle;
     use crate::secp256k1::hooks::{DefaultSecp256k1Hooks, Secp256k1Hooks};
-    use proptest::{prop_assert, prop_assert_eq, proptest};
+    use proptest::{prop_assert_eq, proptest};
 
     /// The integer of little-endian words plus the modulus, if it stays below `2^256`
     fn plus_modulus(words: &[u32; 8], modulus: &[u32; 8]) -> Option<[u32; 8]> {
@@ -866,225 +858,246 @@ mod tests {
         Secp256k1HooksWithOracle::new(&mut oracle).fe_invert_and_assign(&mut seven());
     }
 
-    /// `(digest, r, s, y_is_odd)`
-    type SignatureInput = ([u8; 32], [u8; 32], [u8; 32], bool);
+    /// The recovery with the hooks of the oracle, on the static context
+    #[cfg(feature = "secp256k1-static-context")]
+    mod recovery {
+        use super::*;
+        use crate::hints::QuerierMemory;
+        use proptest::prop_assert;
 
-    /// A signature of `digest` by `key`, as `(digest, r, s, y_is_odd)`, if its `x` is the
-    /// unreduced `r`
-    fn sign(key: &[u8; 32], digest: &[u8; 32]) -> Option<SignatureInput> {
-        let key = crate::k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
-        let (signature, recovery_id) = key.sign_prehash_recoverable(digest).ok()?;
-        if recovery_id.is_x_reduced() {
-            return None;
-        }
-        let bytes = signature.to_bytes();
-        let (r, s) = bytes.split_at(32);
-        Some((
-            *digest,
-            r.try_into().unwrap(),
-            s.try_into().unwrap(),
-            recovery_id.is_y_odd(),
-        ))
-    }
+        /// `(digest, r, s, y_is_odd)`
+        type SignatureInput = ([u8; 32], [u8; 32], [u8; 32], bool);
 
-    /// An oracle that records the op of every field hint query, read from its request
-    struct OpRecording<O> {
-        inner: O,
-        ops: Vec<FieldHintOp>,
-    }
-
-    impl<O: MemoryOracle> MemoryOracle for OpRecording<O> {
-        type Error = O::Error;
-
-        unsafe fn send_query(&mut self, query_id: u32, input_word: usize) -> Result<(), O::Error> {
-            assert_eq!(query_id, crate::hints::FIELD_OPS_ADVISE_QUERY_ID);
-            // SAFETY: the request is live during the query (the caller's contract)
-            let memory = unsafe { crate::oracle_common::NativeQuerierMemory::new() };
-            let (op, _, _) = crate::hints::read_field_hint_request(&memory, input_word).unwrap();
-            self.ops.push(FieldHintOp::parse_u32(op).unwrap());
-            // SAFETY: the caller's contract
-            unsafe { self.inner.send_query(query_id, input_word) }
+        /// A signature of `digest` by `key`, as `(digest, r, s, y_is_odd)`, if its `x` is the
+        /// unreduced `r`
+        fn sign(key: &[u8; 32], digest: &[u8; 32]) -> Option<SignatureInput> {
+            let key = crate::k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
+            let (signature, recovery_id) = key.sign_prehash_recoverable(digest).ok()?;
+            if recovery_id.is_x_reduced() {
+                return None;
+            }
+            let bytes = signature.to_bytes();
+            let (r, s) = bytes.split_at(32);
+            Some((
+                *digest,
+                r.try_into().unwrap(),
+                s.try_into().unwrap(),
+                recovery_id.is_y_odd(),
+            ))
         }
 
-        fn read_word(&mut self) -> Result<u32, O::Error> {
-            self.inner.read_word()
+        /// An oracle that records the op of every field hint query, read from its request
+        struct OpRecording<O> {
+            inner: O,
+            ops: Vec<FieldHintOp>,
         }
 
-        unsafe fn write_words(&mut self, dst: *mut u32, num_words: usize) -> Result<(), O::Error> {
-            // SAFETY: the caller's contract
-            unsafe { self.inner.write_words(dst, num_words) }
+        impl<O: MemoryOracle> MemoryOracle for OpRecording<O> {
+            type Error = O::Error;
+
+            unsafe fn send_query(
+                &mut self,
+                query_id: u32,
+                input_word: usize,
+            ) -> Result<(), O::Error> {
+                assert_eq!(query_id, crate::hints::FIELD_OPS_ADVISE_QUERY_ID);
+                // SAFETY: the request is live during the query (the caller's contract)
+                let memory = unsafe { crate::oracle_common::NativeQuerierMemory::new() };
+                let (op, _, _) =
+                    crate::hints::read_field_hint_request(&memory, input_word).unwrap();
+                self.ops.push(FieldHintOp::parse_u32(op).unwrap());
+                // SAFETY: the caller's contract
+                unsafe { self.inner.send_query(query_id, input_word) }
+            }
+
+            fn read_word(&mut self) -> Result<u32, O::Error> {
+                self.inner.read_word()
+            }
+
+            unsafe fn write_words(
+                &mut self,
+                dst: *mut u32,
+                num_words: usize,
+            ) -> Result<(), O::Error> {
+                // SAFETY: the caller's contract
+                unsafe { self.inner.write_words(dst, num_words) }
+            }
+
+            fn finish_query(&mut self) -> Result<(), O::Error> {
+                self.inner.finish_query()
+            }
         }
 
-        fn finish_query(&mut self) -> Result<(), O::Error> {
-            self.inner.finish_query()
+        #[test]
+        fn recovery_with_oracle_is_witnessed() {
+            use crate::secp256k1::recover_from_bytes_with_hooks;
+            use proptest::test_runner::{Config, TestRunner};
+
+            let mut runner = TestRunner::new(Config::with_cases(32));
+            runner
+                .run(
+                    &(
+                        proptest::prelude::any::<[u8; 32]>(),
+                        proptest::prelude::any::<[u8; 32]>(),
+                    ),
+                    |(key, digest)| {
+                        let Some((digest, r, s, odd)) = sign(&key, &digest) else {
+                            return Ok(());
+                        };
+                        let expected = recover_from_bytes_with_hooks(
+                            &digest,
+                            &r,
+                            &s,
+                            odd,
+                            &mut DefaultSecp256k1Hooks,
+                        )
+                        .unwrap();
+                        let mut oracle = OpRecording {
+                            inner: RecordingHintOracle::new(),
+                            ops: Vec::new(),
+                        };
+                        let recovered = recover_from_bytes_with_hooks(
+                            &digest,
+                            &r,
+                            &s,
+                            odd,
+                            &mut Secp256k1HooksWithOracle::new(&mut oracle),
+                        )
+                        .unwrap();
+                        prop_assert_eq!(recovered, expected);
+                        let count = |op| oracle.ops.iter().filter(|o| **o == op).count();
+                        prop_assert_eq!(count(FieldHintOp::Secp256k1RecoveryWitness), 1);
+                        prop_assert_eq!(count(FieldHintOp::Secp256k1BaseFieldSqrt), 1);
+                        prop_assert_eq!(count(FieldHintOp::Secp256k1ScalarFieldInverse), 1);
+                        prop_assert!(count(FieldHintOp::Secp256k1BaseFieldDivision) > 100);
+                        Ok(())
+                    },
+                )
+                .unwrap();
         }
-    }
 
-    #[test]
-    fn recovery_with_oracle_is_witnessed() {
-        use crate::secp256k1::recover_from_bytes_with_hooks;
-        use proptest::test_runner::{Config, TestRunner};
+        #[test]
+        fn recovery_without_a_witness_computes_the_key() {
+            use crate::hints::test_support::InProcessMemoryOracle;
+            use crate::oracle_common::answer_query;
+            use crate::secp256k1::recover_from_bytes_with_hooks;
 
-        let mut runner = TestRunner::new(Config::with_cases(32));
-        runner
-            .run(
-                &(
-                    proptest::prelude::any::<[u8; 32]>(),
-                    proptest::prelude::any::<[u8; 32]>(),
-                ),
-                |(key, digest)| {
-                    let Some((digest, r, s, odd)) = sign(&key, &digest) else {
-                        return Ok(());
-                    };
-                    let expected = recover_from_bytes_with_hooks(
-                        &digest,
-                        &r,
-                        &s,
-                        odd,
-                        &mut DefaultSecp256k1Hooks,
-                    )
+            let (digest, r, s, odd) = sign(&[5; 32], &[9; 32]).unwrap();
+            let expected =
+                recover_from_bytes_with_hooks(&digest, &r, &s, odd, &mut DefaultSecp256k1Hooks)
                     .unwrap();
-                    let mut oracle = OpRecording {
-                        inner: RecordingHintOracle::new(),
-                        ops: Vec::new(),
-                    };
-                    let recovered = recover_from_bytes_with_hooks(
+            // honest, except that it has no witness
+            let mut oracle = OpRecording {
+                inner: InProcessMemoryOracle::new(
+                    |query_id: u32, input_word: usize, memory: &dyn QuerierMemory| {
+                        let (op, _, _) =
+                            crate::hints::read_field_hint_request(memory, input_word).unwrap();
+                        if op == FieldHintOp::Secp256k1RecoveryWitness as u32 {
+                            return std::vec![0];
+                        }
+                        let mut words = Vec::new();
+                        // SAFETY: the handler runs during the query, while its request is live
+                        let answered = unsafe {
+                            answer_query(query_id, input_word, memory, Some(&mut words), None)
+                        };
+                        assert_eq!(answered, Ok(true));
+                        words
+                    },
+                ),
+                ops: Vec::new(),
+            };
+            let recovered = recover_from_bytes_with_hooks(
+                &digest,
+                &r,
+                &s,
+                odd,
+                &mut Secp256k1HooksWithOracle::new(&mut oracle),
+            )
+            .unwrap();
+            assert_eq!(recovered, expected);
+            assert_eq!(
+                oracle
+                    .ops
+                    .iter()
+                    .filter(|op| **op == FieldHintOp::Secp256k1RecoveryWitness)
+                    .count(),
+                1
+            );
+        }
+
+        /// A wrong witness stops the recovery, as a wrong hint does: a valid signature is never
+        /// turned into a failed recovery
+        #[test]
+        fn wrong_witnesses_are_rejected() {
+            use crate::secp256k1::recover_from_bytes_with_hooks;
+
+            fn recovery_panics_with<O: MemoryOracle>(mut oracle: O) -> std::string::String {
+                let (digest, r, s, odd) = sign(&[5; 32], &[9; 32]).unwrap();
+                let failed = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+                    let _ = recover_from_bytes_with_hooks(
                         &digest,
                         &r,
                         &s,
                         odd,
                         &mut Secp256k1HooksWithOracle::new(&mut oracle),
-                    )
-                    .unwrap();
-                    prop_assert_eq!(recovered, expected);
-                    let count = |op| oracle.ops.iter().filter(|o| **o == op).count();
-                    prop_assert_eq!(count(FieldHintOp::Secp256k1RecoveryWitness), 1);
-                    prop_assert_eq!(count(FieldHintOp::Secp256k1BaseFieldSqrt), 1);
-                    prop_assert_eq!(count(FieldHintOp::Secp256k1ScalarFieldInverse), 1);
-                    prop_assert!(count(FieldHintOp::Secp256k1BaseFieldDivision) > 100);
-                    Ok(())
-                },
-            )
-            .unwrap();
-    }
+                    );
+                }));
+                let payload = failed.unwrap_err();
+                payload
+                    .downcast_ref::<std::string::String>()
+                    .cloned()
+                    .unwrap_or_default()
+            }
 
-    #[test]
-    fn recovery_without_a_witness_computes_the_key() {
-        use crate::hints::test_support::InProcessMemoryOracle;
-        use crate::oracle_common::answer_query;
-        use crate::secp256k1::recover_from_bytes_with_hooks;
-
-        let (digest, r, s, odd) = sign(&[5; 32], &[9; 32]).unwrap();
-        let expected =
-            recover_from_bytes_with_hooks(&digest, &r, &s, odd, &mut DefaultSecp256k1Hooks)
-                .unwrap();
-        // honest, except that it has no witness
-        let mut oracle = OpRecording {
-            inner: InProcessMemoryOracle::new(
-                |query_id: u32, input_word: usize, memory: &dyn QuerierMemory| {
-                    let (op, _, _) =
-                        crate::hints::read_field_hint_request(memory, input_word).unwrap();
-                    if op == FieldHintOp::Secp256k1RecoveryWitness as u32 {
-                        return std::vec![0];
-                    }
-                    let mut words = Vec::new();
-                    // SAFETY: the handler runs during the query, while its request is live
-                    let answered = unsafe {
-                        answer_query(query_id, input_word, memory, Some(&mut words), None)
-                    };
-                    assert_eq!(answered, Ok(true));
-                    words
-                },
-            ),
-            ops: Vec::new(),
-        };
-        let recovered = recover_from_bytes_with_hooks(
-            &digest,
-            &r,
-            &s,
-            odd,
-            &mut Secp256k1HooksWithOracle::new(&mut oracle),
-        )
-        .unwrap();
-        assert_eq!(recovered, expected);
-        assert_eq!(
-            oracle
-                .ops
-                .iter()
-                .filter(|op| **op == FieldHintOp::Secp256k1RecoveryWitness)
-                .count(),
-            1
-        );
-    }
-
-    /// A wrong witness stops the recovery, as a wrong hint does: a valid signature is never
-    /// turned into a failed recovery
-    #[test]
-    fn wrong_witnesses_are_rejected() {
-        use crate::secp256k1::recover_from_bytes_with_hooks;
-
-        fn recovery_panics_with<O: MemoryOracle>(mut oracle: O) -> std::string::String {
-            let (digest, r, s, odd) = sign(&[5; 32], &[9; 32]).unwrap();
-            let failed = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-                let _ = recover_from_bytes_with_hooks(
-                    &digest,
-                    &r,
-                    &s,
-                    odd,
-                    &mut Secp256k1HooksWithOracle::new(&mut oracle),
+            let ops = [FieldHintOp::Secp256k1RecoveryWitness];
+            // a coordinate of the key, then the top word of the last coefficient
+            for message in [
+                recovery_panics_with(lying_oracle(&ops)),
+                recovery_panics_with(lying_oracle_last_word(&ops)),
+            ] {
+                assert!(
+                    message.contains("the witness of the recovery is wrong"),
+                    "{message}"
                 );
-            }));
-            let payload = failed.unwrap_err();
-            payload
-                .downcast_ref::<std::string::String>()
-                .cloned()
-                .unwrap_or_default()
+            }
         }
 
-        let ops = [FieldHintOp::Secp256k1RecoveryWitness];
-        // a coordinate of the key, then the top word of the last coefficient
-        for message in [
-            recovery_panics_with(lying_oracle(&ops)),
-            recovery_panics_with(lying_oracle_last_word(&ops)),
-        ] {
-            assert!(
-                message.contains("the witness of the recovery is wrong"),
-                "{message}"
+        /// A signature whose key is the point at infinity has no witness: the recovery is computed,
+        /// and fails
+        #[test]
+        fn a_key_at_infinity_has_no_witness() {
+            use crate::k256::elliptic_curve::sec1::ToEncodedPoint;
+            use crate::secp256k1::recover_from_bytes_with_hooks;
+
+            // R = 7 G, and z / s = 7, so s R - z G is the point at infinity
+            let point = (crate::k256::ProjectivePoint::GENERATOR * crate::k256::Scalar::from(7u64))
+                .to_affine()
+                .to_encoded_point(false);
+            let r: [u8; 32] = (*point.x().unwrap()).into();
+            let odd = point.y().unwrap()[31] & 1 == 1;
+            let s = be_bytes_of(3);
+            let digest = be_bytes_of(21);
+            assert!(recover_from_bytes_with_hooks(
+                &digest,
+                &r,
+                &s,
+                odd,
+                &mut DefaultSecp256k1Hooks
+            )
+            .is_err());
+            let mut oracle = OpRecording {
+                inner: RecordingHintOracle::new(),
+                ops: Vec::new(),
+            };
+            let recovered = recover_from_bytes_with_hooks(
+                &digest,
+                &r,
+                &s,
+                odd,
+                &mut Secp256k1HooksWithOracle::new(&mut oracle),
             );
+            assert!(recovered.is_err());
+            assert!(oracle.ops.contains(&FieldHintOp::Secp256k1RecoveryWitness));
         }
-    }
-
-    /// A signature whose key is the point at infinity has no witness: the recovery is computed,
-    /// and fails
-    #[test]
-    fn a_key_at_infinity_has_no_witness() {
-        use crate::k256::elliptic_curve::sec1::ToEncodedPoint;
-        use crate::secp256k1::recover_from_bytes_with_hooks;
-
-        // R = 7 G, and z / s = 7, so s R - z G is the point at infinity
-        let point = (crate::k256::ProjectivePoint::GENERATOR * crate::k256::Scalar::from(7u64))
-            .to_affine()
-            .to_encoded_point(false);
-        let r: [u8; 32] = (*point.x().unwrap()).into();
-        let odd = point.y().unwrap()[31] & 1 == 1;
-        let s = be_bytes_of(3);
-        let digest = be_bytes_of(21);
-        assert!(
-            recover_from_bytes_with_hooks(&digest, &r, &s, odd, &mut DefaultSecp256k1Hooks)
-                .is_err()
-        );
-        let mut oracle = OpRecording {
-            inner: RecordingHintOracle::new(),
-            ops: Vec::new(),
-        };
-        let recovered = recover_from_bytes_with_hooks(
-            &digest,
-            &r,
-            &s,
-            odd,
-            &mut Secp256k1HooksWithOracle::new(&mut oracle),
-        );
-        assert!(recovered.is_err());
-        assert!(oracle.ops.contains(&FieldHintOp::Secp256k1RecoveryWitness));
     }
 }

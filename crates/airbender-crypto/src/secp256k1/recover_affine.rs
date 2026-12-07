@@ -50,13 +50,13 @@ mod in_place;
 #[cfg(secp256k1_field_4x64)]
 mod in_registers;
 
-#[cfg(all(test, not(secp256k1_field_4x64)))]
+#[cfg(all(test, feature = "secp256k1-static-context", not(secp256k1_field_4x64)))]
 use in_place::set;
 #[cfg(not(secp256k1_field_4x64))]
 use in_place::{add, double, double_and_add};
 #[cfg(secp256k1_field_4x64)]
 pub(super) use in_registers::ecmult_affine_4d;
-#[cfg(all(test, secp256k1_field_4x64))]
+#[cfg(all(test, feature = "secp256k1-static-context", secp256k1_field_4x64))]
 use in_registers::set;
 #[cfg(secp256k1_field_4x64)]
 use in_registers::{add, double, double_and_add};
@@ -386,7 +386,8 @@ fn with_stored(stored: &AffineStorage, f: impl FnOnce(&FieldElement, &FieldEleme
     }
 }
 
-#[cfg(test)]
+// The tests run the recovery on the static context
+#[cfg(all(test, feature = "secp256k1-static-context"))]
 mod tests {
     use super::*;
     use crate::secp256k1::context::ECRECOVER_CONTEXT;

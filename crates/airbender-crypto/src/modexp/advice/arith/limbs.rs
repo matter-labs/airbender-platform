@@ -7,7 +7,8 @@
 //! nothing but the carry). Products are schoolbook rows below [`KARATSUBA_MUL_MIN`] limbs and
 //! Karatsuba above (three products of half the length, and about 50 instructions of additions
 //! per limb of an operand), squares likewise from [`KARATSUBA_SQUARE_MIN`]; a schoolbook square
-//! takes the products `a_i a_j` (`i < j`) once. The thresholds are measured on the RV64 guest.
+//! takes the products `a_i a_j` (`i < j`) once. The thresholds are measured on the RV64 Binbender
+//! guest.
 //!
 //! Nothing here is constant-time, and nothing divides.
 

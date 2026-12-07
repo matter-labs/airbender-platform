@@ -1,21 +1,21 @@
-//! The 256-bit values of the single-digit path, one arithmetic for each kind of target: over
-//! the bigint delegation with `cfg(bigint_ops)` (RV32, and the hosts that emulate it), four plain
-//! `u64` limbs without it (RV64 and the other hosts). Both have the same interface, and ModExp
-//! asks the same hints on either. Tests check the plain one against `ruint`, and with
-//! `bigint_ops` compare the two.
+//! The 256-bit values of the single-digit path, one arithmetic for each kind of target: over the
+//! bigint delegation with `cfg(bigint_delegation)` (RV32, and the hosts that emulate it), four
+//! plain `u64` limbs without it (the RV64 Binbender guest and the hosts). Both have the same
+//! interface, and ModExp asks the same hints on either. Tests check the plain one against `ruint`,
+//! and with `bigint_delegation` compare the two.
 
 // `U256` is not `Copy`: with the delegation a clone is a delegated copy
 
-#[cfg(any(not(bigint_ops), test))]
+#[cfg(any(not(bigint_delegation), test))]
 mod naive;
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub(crate) use self::naive::U256;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod delegated;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub(crate) use self::delegated::U256;
 
 #[cfg(test)]
@@ -118,7 +118,7 @@ mod naive_tests {
     }
 }
 
-#[cfg(all(test, bigint_ops))]
+#[cfg(all(test, bigint_delegation))]
 mod tests {
     use super::{delegated, naive};
     use crate::bigint_delegation::delegation::DELEGATION_CALLS_BY_OP;

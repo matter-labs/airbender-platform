@@ -12,7 +12,7 @@ pub mod oracle_implementations;
 mod points;
 mod recover;
 mod recover_affine;
-#[cfg(all(feature = "secp256k1-shamir-msm", bigint_ops))]
+#[cfg(all(feature = "secp256k1-shamir-msm", bigint_delegation))]
 mod recover_shamir;
 mod recover_witnessed;
 pub mod scalars;
@@ -119,7 +119,7 @@ pub fn verify_prehash(msg: &[u8; 32], sig: &[u8; 64], pubkey: &[u8; 64]) -> Opti
     recover::verify_prehash_with_hooks(msg, sig, pubkey, &mut hooks::DefaultSecp256k1Hooks)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "secp256k1-static-context"))]
 mod test {
     use super::*;
 

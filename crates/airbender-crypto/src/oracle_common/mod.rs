@@ -8,9 +8,10 @@
 //! `oracle_processor`, [`CryptoHints`] is that dispatch as a processor of Airbender's
 //! `QueryDispatcher` (`riscv_transpiler::oracle`), the oracle of the simulators' guest.
 //!
-//! The oracle side reads native requests as `FieldOpsHint64` (and `ModExpAdviceParams64`), so it
-//! is for 64-bit hosts. It answers a querier in this process (`HintTarget::Native`) and the RISC-V
-//! guest with `bigint_ops` (`HintTarget::Guest`, the delegated representation of the fields).
+//! The oracle side reads native requests as `FieldOpsHint64` (and `ModExpAdviceParams64`), so it is
+//! for 64-bit hosts. It answers a querier in this process (`HintTarget::Native`) and the RISC-V
+//! guest with `bigint_delegation` (`HintTarget::Guest`, the delegated representation of the
+//! fields).
 
 pub mod residue_witness;
 

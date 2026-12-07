@@ -230,9 +230,7 @@ pub(crate) unsafe fn division<F: HintEncoding + PrimeField>(operand: &Operand) -
 mod native_query_tests {
     use super::*;
     use crate::hints::test_support::{GuestMemory, TestMemorySource};
-    use crate::hints::{
-        guest_layout, FieldOpsHint64, HintAnswer, RecoveryRequest, Secp256k1Element,
-    };
+    use crate::hints::{guest_layout, FieldOpsHint64, HintAnswer, Secp256k1Element};
     use crate::oracle_common::{answer_query, NativeQuerierMemory};
     use crate::secp256k1::field::FieldElement;
     use crate::secp256k1::scalars::Scalar;
@@ -488,7 +486,9 @@ mod native_query_tests {
 
     /// The request of the witness of the recovery of the signature by `key` of the digest
     /// `digest` (not reduced), with its `r` below the base field modulus
-    fn recovery_request(key: [u8; 32], digest: [u8; 32]) -> RecoveryRequest {
+    #[cfg(feature = "secp256k1-static-context")]
+    fn recovery_request(key: [u8; 32], digest: [u8; 32]) -> crate::hints::RecoveryRequest {
+        use crate::hints::RecoveryRequest;
         use crate::secp256k1::hooks::DefaultSecp256k1Hooks;
         use crate::secp256k1::Affine;
 
@@ -510,6 +510,7 @@ mod native_query_tests {
         )
     }
 
+    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn the_recovery_witness_is_the_same_words_for_every_target() {
         let operand = recovery_request([5; 32], [9; 32]);

@@ -176,7 +176,7 @@ pub(super) fn compute_from_point<H: super::hooks::Secp256k1Hooks>(
 }
 
 /// Runs both flavours (with and without cheap inversions) and checks that they agree
-#[cfg(test)]
+#[cfg(all(test, feature = "secp256k1-static-context"))]
 pub(super) fn ecmult(a: &Jacobian, na: &Scalar, ng: &Scalar, context: &ECMultContext) -> Jacobian {
     use super::hooks::{DefaultSecp256k1Hooks, Secp256k1Hooks};
 
@@ -213,18 +213,21 @@ fn ecmult_with_hooks<H: super::hooks::Secp256k1Hooks>(
     context: &ECMultContext,
     hooks: &mut H,
 ) -> Jacobian {
-    #[cfg(all(feature = "secp256k1-shamir-msm", bigint_ops))]
+    #[cfg(all(feature = "secp256k1-shamir-msm", bigint_delegation))]
     {
         let _ = context;
         super::recover_shamir::ecmult(a, na, ng, hooks)
     }
 
-    #[cfg(not(all(feature = "secp256k1-shamir-msm", bigint_ops)))]
+    #[cfg(not(all(feature = "secp256k1-shamir-msm", bigint_delegation)))]
     ecmult_wnaf(a, na, ng, context, hooks)
 }
 
 /// Algorithm adapted from https://github.com/bitcoin-core/secp256k1/blob/master/src/ecmult_impl.h#L237
-#[cfg_attr(all(feature = "secp256k1-shamir-msm", bigint_ops), allow(dead_code))]
+#[cfg_attr(
+    all(feature = "secp256k1-shamir-msm", bigint_delegation),
+    allow(dead_code)
+)]
 fn ecmult_wnaf<H: super::hooks::Secp256k1Hooks>(
     a: &Jacobian,
     na: &Scalar,
@@ -619,7 +622,8 @@ pub fn verify_prehash_with_hooks<H: super::hooks::Secp256k1Hooks>(
     Some(Scalar::from_be_bytes_reduced(&x).to_repr() == r.to_repr())
 }
 
-#[cfg(test)]
+// The tests run the recovery on the static context
+#[cfg(all(test, feature = "secp256k1-static-context"))]
 mod tests {
     #![allow(non_snake_case)]
 
@@ -633,7 +637,6 @@ mod tests {
 
     use proptest::{prop_assert_eq, proptest};
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_0I_0G() {
         assert_eq!(ECRECOVER_CONTEXT.pre_g[0].to_affine(), Affine::GENERATOR);
@@ -650,7 +653,6 @@ mod tests {
         assert!(res.is_infinity());
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_0I_1G() {
         // 0*infinity + 1*G = G
@@ -667,7 +669,6 @@ mod tests {
         assert_eq!(res, Affine::GENERATOR);
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_0I_3G() {
         // 0*infinity + 3*G = 3*G
@@ -682,7 +683,6 @@ mod tests {
         assert_eq!(res, ECRECOVER_CONTEXT.pre_g[1].to_affine())
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_0I_5G() {
         let res = ecmult(
@@ -696,7 +696,6 @@ mod tests {
         assert_eq!(res, ECRECOVER_CONTEXT.pre_g[2].to_affine());
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_0I_8G() {
         // t = 5G + 3G
@@ -717,7 +716,6 @@ mod tests {
         assert_eq!(res, t);
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_1G_0G() {
         let res = ecmult(
@@ -731,7 +729,6 @@ mod tests {
         assert_eq!(res, Affine::GENERATOR);
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_1G_1G() {
         let res = ecmult(
@@ -748,7 +745,6 @@ mod tests {
         assert_eq!(res, expected.to_affine())
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_1G_2G() {
         let res = ecmult(
@@ -762,7 +758,6 @@ mod tests {
         assert_eq!(res, ECRECOVER_CONTEXT.pre_g[1].to_affine());
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn ecmult_2G_1G() {
         let mut res = ecmult(
@@ -778,7 +773,6 @@ mod tests {
         assert_eq!(res, ECRECOVER_CONTEXT.pre_g[1].to_affine());
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn compare_ecmult() {
         proptest!(|(k: Scalar)| {
@@ -800,7 +794,6 @@ mod tests {
         })
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn test_generator_multipules() {
         for (k, x, y) in MUL_TEST_VECTORS {
@@ -828,7 +821,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn test_regressions() {
         // recover point at infinity
@@ -883,7 +875,6 @@ mod tests {
         )
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     fn recover_from_digest(
         digest: [u8; 32],
         r: [u8; 32],
@@ -906,7 +897,6 @@ mod tests {
         super::recover(&message, &signature, &recovery_id)
     }
 
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn recover_with_default_hooks_matches_recover() {
         use crate::secp256k1::hooks::DefaultSecp256k1Hooks;
@@ -947,7 +937,6 @@ mod tests {
     /// The recovery from bytes is the recovery through the types of `k256`, which also tells
     /// the inputs to reject: for any bytes, for `r` and `s` at the bounds of their range, and
     /// for signatures that recover a key
-    #[cfg(feature = "secp256k1-static-context")]
     #[test]
     fn recover_from_bytes_matches_recover() {
         use crate::secp256k1::hooks::DefaultSecp256k1Hooks;

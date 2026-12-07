@@ -17,12 +17,9 @@
 //! `t = 64` and the final-block flag set — a fresh single-block hash.)
 
 use blake2s_u32::state_with_extended_control::Blake2RoundFunctionEvaluator;
-#[cfg(target_arch = "riscv32")]
+#[cfg(all(blake_delegation, target_arch = "riscv32"))]
 use blake2s_u32::BLAKE2S_EXTENDED_STATE_WIDTH_IN_U32_WORDS;
-use blake2s_u32::{
-    AlignedArray64, BLAKE2S_BLOCK_SIZE_BYTES, BLAKE2S_BLOCK_SIZE_U32_WORDS,
-    BLAKE2S_STATE_WIDTH_IN_U32_WORDS,
-};
+use blake2s_u32::{AlignedArray64, BLAKE2S_BLOCK_SIZE_BYTES, BLAKE2S_STATE_WIDTH_IN_U32_WORDS};
 
 /// [`Blake2RoundFunctionEvaluator::new`] is sound only on RISC-V: it relies on
 /// zero-initialized memory via `assume_init`, which is UB on native hosts. This
@@ -32,7 +29,7 @@ fn zeroed_evaluator() -> Blake2RoundFunctionEvaluator {
     let mut evaluator = Blake2RoundFunctionEvaluator {
         state: [0u32; BLAKE2S_STATE_WIDTH_IN_U32_WORDS],
         // The scratch space only exists where the delegation is real.
-        #[cfg(target_arch = "riscv32")]
+        #[cfg(all(blake_delegation, target_arch = "riscv32"))]
         extended_state: [0u32; BLAKE2S_EXTENDED_STATE_WIDTH_IN_U32_WORDS],
         input_buffer: AlignedArray64::from_value(0u32),
         t: 0,
@@ -69,8 +66,8 @@ impl Blake2sPathHasher {
         let mut block = [0u8; BLAKE2S_BLOCK_SIZE_BYTES];
         block[..bytes.len()].copy_from_slice(bytes);
         let buffer = evaluator.get_witness_buffer();
-        for (word, chunk) in buffer.iter_mut().zip(block.chunks_exact(4)) {
-            *word = u32::from_le_bytes(chunk.try_into().expect("chunk is 4 bytes"));
+        for (word, chunk) in buffer.iter_mut().zip(block.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*chunk);
         }
 
         // SAFETY: the full input buffer is initialized (zero-padded) above, and
@@ -85,23 +82,25 @@ impl Blake2sPathHasher {
     /// `sibling_on_left`, or `blake2s256(h || sibling)` otherwise — one Merkle
     /// tree level, as a single fused delegated compression.
     pub fn fold(&mut self, sibling: &[u8; 32], sibling_on_left: bool) {
-        let buffer = self.evaluator.get_witness_buffer();
-        for (word, chunk) in buffer[..BLAKE2S_BLOCK_SIZE_U32_WORDS / 2]
-            .iter_mut()
-            .zip(sibling.chunks_exact(4))
-        {
-            *word = u32::from_le_bytes(chunk.try_into().expect("chunk is 4 bytes"));
-        }
         // `is_right` = the *running* hash is the right child = sibling on the left.
-        self.evaluator.compress_node::<false>(sibling_on_left);
+        let is_right = sibling_on_left;
+        // The evaluator names the half of its input buffer that takes the sibling. The
+        // delegation takes it in the first half for either order and places the halves itself;
+        // the software implementation of a native host takes it in the half of its own side,
+        // and copies the running hash into the other one.
+        let buffer = self.evaluator.get_merkle_path_proof_buffer(is_right);
+        for (word, chunk) in buffer.iter_mut().zip(sibling.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*chunk);
+        }
+        self.evaluator.compress_node::<false>(is_right);
     }
 
     /// Returns the current running hash.
     pub fn finalize(&self) -> [u8; 32] {
         let words = self.evaluator.read_state_for_output();
         let mut out = [0u8; 32];
-        for (chunk, word) in out.chunks_exact_mut(4).zip(words) {
-            chunk.copy_from_slice(&word.to_le_bytes());
+        for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *chunk = word.to_le_bytes();
         }
         out
     }

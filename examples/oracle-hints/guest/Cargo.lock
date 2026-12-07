@@ -294,6 +294,7 @@ dependencies = [
 [[package]]
 name = "blake2s_u32"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?branch=av_gkr_compiler#5e5ddcf6c7f6aa5f668679e303724595d36fb195"
 dependencies = [
  "common_constants",
  "unroll",
@@ -317,6 +318,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "common_constants"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?branch=av_gkr_compiler#5e5ddcf6c7f6aa5f668679e303724595d36fb195"
 dependencies = [
  "seq-macro",
  "serde",
@@ -713,6 +715,7 @@ dependencies = [
 [[package]]
 name = "riscv_common"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?branch=av_gkr_compiler#5e5ddcf6c7f6aa5f668679e303724595d36fb195"
 dependencies = [
  "common_constants",
  "seq-macro",

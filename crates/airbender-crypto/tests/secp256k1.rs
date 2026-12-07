@@ -1,3 +1,6 @@
+// `recover` is the recovery on the static context
+#![cfg(feature = "secp256k1-static-context")]
+
 use airbender_crypto::secp256k1::recover;
 use airbender_crypto::{
     k256::elliptic_curve::{ops::Reduce, rand_core::OsRng},

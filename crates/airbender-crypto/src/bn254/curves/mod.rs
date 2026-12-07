@@ -1,10 +1,10 @@
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
 use ark_ec::{
     bn,
     bn::{BnConfig, TwistType},
 };
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 
 use crate::bn254::fields::{Fq, Fq12Config, Fq2, Fq2Config, Fq6Config};

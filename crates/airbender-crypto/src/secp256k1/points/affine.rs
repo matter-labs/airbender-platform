@@ -33,13 +33,17 @@ impl AffineConst {
     };
 
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const X_MAGNITUDE_MAX: u32 = 4;
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const Y_MAGNITUDE_MAX: u32 = 4;
 
     #[inline(always)]
     pub(crate) const fn assert_verify(&self) {
-        #[cfg(all(debug_assertions, not(bigint_ops)))]
+        #[cfg(all(debug_assertions, not(bigint_delegation)))]
         {
             debug_assert!(self.x.0.magnitude <= Self::X_MAGNITUDE_MAX);
             debug_assert!(self.y.0.magnitude <= Self::Y_MAGNITUDE_MAX);
@@ -163,7 +167,7 @@ impl Affine {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "secp256k1-static-context"))]
     pub(crate) fn set_xo_for_tests(&mut self, x: &FieldElement, y_is_odd: bool) -> bool {
         self.set_xo(x, y_is_odd)
     }

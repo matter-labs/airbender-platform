@@ -128,7 +128,8 @@ pub(super) fn verify_witnessed<H: Secp256k1Hooks>(
     Ok(key)
 }
 
-#[cfg(test)]
+// The tests run the recovery on the static context
+#[cfg(all(test, feature = "secp256k1-static-context"))]
 mod tests {
     use super::super::context::ECRECOVER_CONTEXT;
     use super::super::hooks::DefaultSecp256k1Hooks;

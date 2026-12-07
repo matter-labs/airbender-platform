@@ -20,8 +20,8 @@ pub(crate) trait CopyAssign: Copy {
     fn copy_assign(&mut self, src: &Self);
     /// `self *= rhs` by the cheapest product the field has in place: its own `*=`, or with
     /// `cfg(fp_lazy_reduction)` the inline product of `lazy_fp` on the limbs of a base field
-    /// element (about a sixth cheaper than the call of arkworks' on the RV64 guest) and the
-    /// lazily reduced product of an `Fp2` element
+    /// element (about a sixth cheaper than the call of arkworks' on the RV64 Binbender guest) and
+    /// the lazily reduced product of an `Fp2` element
     #[inline(always)]
     fn mul_assign_inline(&mut self, rhs: &Self)
     where
@@ -44,10 +44,7 @@ pub(crate) trait CopyAssign: Copy {
     unsafe fn init_copy(dst: *mut Self, src: &Self);
 }
 
-#[cfg(all(
-    not(target_arch = "riscv64"),
-    any(bigint_ops, feature = "testing", test)
-))]
+#[cfg(any(bigint_delegation, feature = "testing", test))]
 impl<P: crate::ark_ff_delegation::fp::FpConfig<N>, const N: usize> CopyAssign
     for crate::ark_ff_delegation::Fp<P, N>
 {
@@ -218,7 +215,7 @@ impl NonresidueMinusOne for crate::bls12_381::fields::Fq2Config {
     #[cfg(fp_lazy_reduction)]
     lazy_fp2_products!();
 
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     #[inline(always)]
     fn mul_assign_lazy(a: &mut Fp2<Self>, b: &Fp2<Self>) -> bool {
         crate::bls12_381::fields::fq::fq2_mul_assign_lazy(&mut a.c0, &mut a.c1, &b.c0, &b.c1);
@@ -258,7 +255,7 @@ pub(crate) trait MulByXi: Fp6Config {
 // bn254 keeps the `Fp6` products on reduced `Fp2` products (reduced lazily themselves, see
 // `NonresidueMinusOne`): with `ξ = 9 + u` the sums of an `Fp6` product taken on double-width
 // values cost more than the 6 reductions they save (7,875 against 6,922 cycles per product on
-// the RV64 guest, which has no carry flag).
+// the RV64 Binbender guest, which has no carry flag).
 impl MulByXi for crate::bn254::fields::Fq6Config {
     /// `ξ = 9 + u`: `(9 c0 - c1) + (9 c1 + c0) u`
     #[inline(always)]

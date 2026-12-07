@@ -20,11 +20,11 @@ where
     fn scalar_decomposition_no_allocator(
         k: Self::ScalarField,
     ) -> ((bool, Self::ScalarField), (bool, Self::ScalarField)) {
-        #[cfg(bigint_ops)]
+        #[cfg(bigint_delegation)]
         {
             decompose::<Self, wide::Delegated>(k)
         }
-        #[cfg(not(bigint_ops))]
+        #[cfg(not(bigint_delegation))]
         {
             decompose::<Self, wide::Plain>(k)
         }
@@ -122,12 +122,12 @@ pub(crate) mod wide {
     use super::Wide;
 
     /// Four 64-bit limbs, with the multiplications and the carries of the machine: for the
-    /// builds without the bigint delegation (64-bit hosts, the RV64 guest)
-    #[cfg(any(not(bigint_ops), test))]
+    /// builds without the bigint delegation (64-bit hosts, the RV64 Binbender guest)
+    #[cfg(any(not(bigint_delegation), test))]
     #[derive(Clone, Copy)]
     pub(crate) struct Plain([u64; 4]);
 
-    #[cfg(any(not(bigint_ops), test))]
+    #[cfg(any(not(bigint_delegation), test))]
     impl Plain {
         /// The 512-bit product, low half and high half
         fn mul_wide(&self, rhs: &Self) -> ([u64; 4], [u64; 4]) {
@@ -147,7 +147,7 @@ pub(crate) mod wide {
         }
     }
 
-    #[cfg(any(not(bigint_ops), test))]
+    #[cfg(any(not(bigint_delegation), test))]
     impl Wide for Plain {
         fn from_limbs(limbs: [u64; 4]) -> Self {
             Self(limbs)
@@ -165,6 +165,8 @@ pub(crate) mod wide {
             Self(self.mul_wide(rhs).1)
         }
 
+        // one carry along three arrays: indices say it plainer than iterators
+        #[allow(clippy::needless_range_loop)]
         fn add(&self, rhs: &Self) -> (Self, bool) {
             let mut r = [0u64; 4];
             let mut carry = false;
@@ -177,6 +179,8 @@ pub(crate) mod wide {
             (Self(r), carry)
         }
 
+        // one carry along three arrays: indices say it plainer than iterators
+        #[allow(clippy::needless_range_loop)]
         fn sub(&self, rhs: &Self) -> (Self, bool) {
             let mut r = [0u64; 4];
             let mut borrow = false;
@@ -191,14 +195,13 @@ pub(crate) mod wide {
     }
 
     /// A 256-bit operand of the bigint delegation, with the alignment it requires (the host
-    /// `BigInt` has none): for the builds with the delegation, real or emulated. Never on
-    /// `riscv64`.
-    #[cfg(all(not(target_arch = "riscv64"), any(bigint_ops, test)))]
+    /// `BigInt` has none): for the builds with the delegation, real or emulated.
+    #[cfg(any(bigint_delegation, test))]
     #[derive(Clone, Copy)]
     #[repr(C, align(32))]
     pub(crate) struct Delegated(crate::BigInt<4>);
 
-    #[cfg(all(not(target_arch = "riscv64"), any(bigint_ops, test)))]
+    #[cfg(any(bigint_delegation, test))]
     impl Wide for Delegated {
         fn from_limbs(limbs: [u64; 4]) -> Self {
             Self(crate::BigInt(limbs))
@@ -238,7 +241,7 @@ pub(crate) mod wide {
 /// the 256-bit integers `U`: `k` is below the group order and the half-scalars below `2^128`,
 /// so every product fits 256 or 512 bits.
 #[inline(always)]
-pub(crate) fn decompose<C: GLVConfigNoAllocator + ?Sized, U: Wide>(
+pub(crate) fn decompose<C: GLVConfigNoAllocator, U: Wide>(
     k: C::ScalarField,
 ) -> ((bool, C::ScalarField), (bool, C::ScalarField))
 where

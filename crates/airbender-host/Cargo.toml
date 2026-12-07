@@ -20,7 +20,7 @@ airbender-core = { path = "../airbender-core" }
 airbender-codec = { path = "../airbender-codec" }
 serde = { workspace = true, features = ["derive"] }
 prover_pipeline = { workspace = true }
-riscv_transpiler = { workspace = true, features = ["jit", "flamegraph"] }
+riscv_transpiler = { workspace = true, features = ["auto-jit", "flamegraph"] }
 riscv_common = { workspace = true }
 field = { workspace = true }
 sha3 = { workspace = true }
@@ -31,3 +31,7 @@ sysinfo = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# The oracle of the C guest's harness (`tests/crypto_c_rv32_runtime.rs`): Airbender's dispatcher
+# with airbender-crypto's responder for its hints
+airbender-crypto = { path = "../airbender-crypto", features = ["oracle_processor"] }
+airbender-oracle = { path = "../airbender-oracle", features = ["oracle_processor"] }

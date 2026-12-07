@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 /// word carries then follows from the reads, so the recorder of
 /// [`recording_packed_native`](Self::recording_packed_native) builds that tape as the querier
 /// reads, not when the query is sent: the computation recorded must read as the guest does, which
-/// the same code built for a 64-bit host without `bigint_ops` does.
+/// the same code built for a 64-bit host without `bigint_delegation` does.
 ///
 /// Recordings on different threads are independent, with the emulated delegation too: its
 /// scratch space is per thread on a host.
@@ -56,7 +56,7 @@ impl RecordingHintOracle {
     }
 
     /// A recorder of the tape of a guest that reads answers in the representation of `target`:
-    /// [`HintTarget::Native`] for a guest without `bigint_ops`
+    /// [`HintTarget::Native`] for a guest without `bigint_delegation`
     pub fn recording_for(target: HintTarget) -> Self {
         Self {
             response: VecDeque::new(),
@@ -66,9 +66,9 @@ impl RecordingHintOracle {
         }
     }
 
-    /// A recorder of the tape of a 64-bit guest without `bigint_ops` on the packed transport:
-    /// the native answers, in the advice words that the reads of the querier take them in (see
-    /// [`packed_tape`](Self::packed_tape)). The unpacked tape of [`tape`](Self::tape) is
+    /// A recorder of the tape of a 64-bit guest without `bigint_delegation` on the packed
+    /// transport: the native answers, in the advice words that the reads of the querier take them
+    /// in (see [`packed_tape`](Self::packed_tape)). The unpacked tape of [`tape`](Self::tape) is
     /// recorded too, as by `recording_for(HintTarget::Native)`.
     pub fn recording_packed_native() -> Self {
         Self {
@@ -211,7 +211,7 @@ pub fn record_hints<R>(f: impl FnOnce(&mut RecordingHintOracle) -> R) -> (R, Vec
     (result, recorder.into_tape())
 }
 
-/// As [`record_hints`], for a 64-bit guest without `bigint_ops` on the packed transport: the
+/// As [`record_hints`], for a 64-bit guest without `bigint_delegation` on the packed transport: the
 /// advice words it reads when it runs the same computation (see
 /// [`RecordingHintOracle::recording_packed_native`]).
 pub fn record_hints_packed<R>(f: impl FnOnce(&mut RecordingHintOracle) -> R) -> (R, Vec<u64>) {

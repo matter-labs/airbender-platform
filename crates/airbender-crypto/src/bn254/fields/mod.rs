@@ -1,17 +1,17 @@
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod fq;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub use self::fq::Fq;
 
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub use ark_bn254::Fq;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 mod fr;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 pub use self::fr::Fr;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 pub use ark_bn254::Fr;
 
 pub mod fq2;

@@ -243,6 +243,8 @@ impl ScalarInner {
         (r1.to_integer(), c1.to_integer())
     }
 
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     #[inline(always)]
     pub(super) fn eq_impl(&self, other: &Self) -> bool {
         u256::eq(&self.0, &other.0)

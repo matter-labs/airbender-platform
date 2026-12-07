@@ -1,7 +1,7 @@
 use super::Fq;
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::MontFp;
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::MontFp;
 use ark_ff::{AdditiveGroup, Field, Fp2, Fp2Config};
 pub type Fq2 = Fp2<Fq2Config>;

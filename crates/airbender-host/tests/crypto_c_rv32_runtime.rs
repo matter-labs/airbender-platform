@@ -1,21 +1,26 @@
 //! Host harness for the real C guest, run by `crates/airbender-crypto-c/tests/rv32-runtime.py`.
 //! It lives here because the crypto crates do not depend on host tooling.
 //!
-//! The guest reads a scenario word, then (in `csr-oracle` builds) the hint tape that a native build
-//! of the same fixture recorded. Each CSR read takes the next input word, so the tape must be
-//! exactly the words the guest reads, and any changed word must make the guest fail or leave every
-//! result as it was.
-use airbender_host::raw::{NonDeterminismCSRSource, QuasiUARTSource, RamPeek};
+//! The guest reads a scenario word, then (in `csr-oracle` builds) sends its hint queries, which
+//! Airbender's `QueryDispatcher` serves with airbender-crypto's responder (`CryptoHints`), as a
+//! host does. The answers served must be exactly the tape that a native build of the same fixture
+//! recorded, the guest must read every word of them, and any changed word must make the guest
+//! fail or leave every result as it was.
+use airbender_crypto::hints::CryptoHints;
+use airbender_host::raw::{NonDeterminismCSRSource, RamPeek};
 use airbender_host::{ExecutionResult, TranspilerRunner, TranspilerRunnerBuilder};
+use airbender_oracle::processor::{GuestSource, OracleQueryProcessor, QueryDispatcher, RunMode};
+use airbender_oracle::query_ids::FIELD_OPS_ADVISE_QUERY_ID;
+use airbender_oracle::QuerierMemory;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-/// The query IDs of `airbender_crypto::hints`: field ops, ModExp, wide quotient
-const QUERY_IDS: [u32; 3] = [0x4005_0011, 0x4005_0010, 0x4005_0031];
 /// The secp256k1 base field modulus, as little-endian words
 const SECP256K1_P: [u32; 8] = [
     0xffff_fc2f,
@@ -32,70 +37,141 @@ const TAMPER_ALL_UP_TO: usize = 512;
 /// The words drawn at random from a longer tape, besides the ends of every answer
 const TAMPER_SAMPLE: usize = 256;
 
-/// A guest query: the input position of its answer, its ID, and its field op (0 for ModExp)
+/// A guest query: its ID, and its field op (0 for the ModExp advice)
 #[derive(Clone, Copy, Debug)]
 struct Query {
-    start: usize,
     id: u32,
     op: u32,
+}
+
+impl Query {
+    /// A secp256k1 square root (op 0), answered with the root's Montgomery words, then the flag:
+    /// the other root is a valid answer too
+    fn is_secp256k1_root(&self, words: &Range<usize>) -> bool {
+        self.id == FIELD_OPS_ADVISE_QUERY_ID && self.op == 0 && words.len() == 9
+    }
 }
 
 /// A query and the tape positions of its answer
 type Answer = (Query, Range<usize>);
 
+/// What the guest asked and read in a run
 #[derive(Default)]
 struct Log {
-    /// Input words read
+    /// CSR words read: the scenario, then the answers
     read: usize,
     /// The cycles of the run, if it stopped
     cycles: usize,
-    /// The queries, with the input position of their answers
-    queries: Vec<Query>,
-    /// A query ID was written: the next write is the address of its request
-    pending: Option<u32>,
+    /// The words of the honest answers, in the order served: the hint tape of the run
+    tape: Vec<u32>,
+    /// The queries, with the tape positions of their answers
+    answers: Vec<Answer>,
 }
 
-/// The input of a run as the CSR source: one word per read (a host panic past the end), with the
-/// guest's query writes logged
-struct Input<'a> {
-    words: &'a [u32],
-    log: &'a mut Log,
-    /// Prints what the guest writes to the UART (e.g. a panic message), for runs expected to pass
-    uart: Option<QuasiUARTSource>,
+/// How the answers of a run depart from the honest ones, by tape position
+#[derive(Clone, Copy, Debug)]
+enum Tamper {
+    Nothing,
+    /// The word at the position has its low bit flipped
+    Flip(usize),
+    /// The words from the position on are missing
+    Truncate(usize),
+    /// Every word is zero
+    Zeroes,
+    /// Every secp256k1 square root is the other root
+    OtherRoots,
 }
 
-impl Input<'_> {
-    fn write(&mut self, peek: impl FnOnce(u32) -> u32, value: u32) {
-        if let Some(id) = self.log.pending.take() {
-            // the address of the request: the op is its first word, for the field hints
-            let op = if id == QUERY_IDS[0] { peek(value) } else { 0 };
-            let start = self.log.read;
-            self.log.queries.push(Query { start, id, op });
-        } else if QUERY_IDS.contains(&value) {
-            self.log.pending = Some(value);
-        } else if let Some(uart) = self.uart.as_mut() {
-            uart.write_with_memory_access_raw(&[], value);
+/// airbender-crypto's responder for the hints, with its answers logged and then tampered with
+struct Responder {
+    tamper: Tamper,
+    log: Rc<RefCell<Log>>,
+}
+
+impl OracleQueryProcessor for Responder {
+    fn supported_memory_query_ids(&self) -> Vec<u32> {
+        CryptoHints.supported_memory_query_ids()
+    }
+
+    fn process_memory_query(
+        &mut self,
+        query_id: u32,
+        input_word: usize,
+        memory: &dyn QuerierMemory,
+        mode: RunMode,
+        native_run_responses: &mut Vec<u32>,
+        guest_run_responses: &mut Vec<u32>,
+    ) {
+        let answered_from = guest_run_responses.len();
+        CryptoHints.process_memory_query(
+            query_id,
+            input_word,
+            memory,
+            mode,
+            native_run_responses,
+            guest_run_responses,
+        );
+        // the op of a field hint is the first word of its request
+        let op = if query_id == FIELD_OPS_ADVISE_QUERY_ID {
+            memory.read_u32(input_word).expect("the request is read")
+        } else {
+            0
+        };
+        let query = Query { id: query_id, op };
+        let words = {
+            let mut log = self.log.borrow_mut();
+            let start = log.tape.len();
+            log.tape
+                .extend_from_slice(&guest_run_responses[answered_from..]);
+            let words = start..log.tape.len();
+            log.answers.push((query, words.clone()));
+            words
+        };
+        match self.tamper {
+            Tamper::Nothing => {}
+            Tamper::Flip(position) => {
+                if words.contains(&position) {
+                    guest_run_responses[answered_from + position - words.start] ^= 1;
+                }
+            }
+            Tamper::Truncate(len) => {
+                let kept = len.saturating_sub(words.start).min(words.len());
+                guest_run_responses.truncate(answered_from + kept);
+            }
+            Tamper::Zeroes => guest_run_responses[answered_from..].fill(0),
+            Tamper::OtherRoots => {
+                if query.is_secp256k1_root(&words) {
+                    negate_secp256k1(&mut guest_run_responses[answered_from..answered_from + 8]);
+                }
+            }
         }
     }
 }
 
-impl NonDeterminismCSRSource for Input<'_> {
+/// The CSR source of a run, Airbender's `GuestSource` (the scenario word, then the oracle), with
+/// the guest's reads counted. The dispatcher prints what the guest writes to the UART (e.g. a
+/// panic message) and panics on a read past an answer.
+struct CountedReads {
+    source: GuestSource,
+    log: Rc<RefCell<Log>>,
+}
+
+impl NonDeterminismCSRSource for CountedReads {
     fn read(&mut self) -> u32 {
-        let word = *self.words.get(self.log.read).expect("must have an answer");
-        self.log.read += 1;
-        word
+        self.log.borrow_mut().read += 1;
+        self.source.read()
     }
 
     fn write_with_memory_access<R: RamPeek + ?Sized>(&mut self, ram: &R, value: u32) {
-        self.write(|address| ram.peek_word(address), value);
+        self.source.write_with_memory_access(ram, value);
     }
 
-    fn write_with_memory_access_raw(&mut self, _ram: &[u32], value: u32) {
-        self.write(|_| 0, value);
+    fn write_with_memory_access_raw(&mut self, ram: &[u32], value: u32) {
+        self.source.write_with_memory_access_raw(ram, value);
     }
 
     fn write_with_memory_access_dyn(&mut self, ram: &dyn RamPeek, value: u32) {
-        self.write(|address| ram.peek_word(address), value);
+        self.source.write_with_memory_access_dyn(ram, value);
     }
 }
 
@@ -115,14 +191,22 @@ enum Outcome {
     Failed(String),
 }
 
-fn run(runner: &TranspilerRunner, words: &[u32], log: &mut Log, verbose: bool) -> Outcome {
-    let input = Input {
-        words,
-        log: &mut *log,
-        uart: verbose.then(QuasiUARTSource::default),
+/// Runs the guest on `scenario` with the oracle of a host, a `QueryDispatcher` with the
+/// responder for the hints, whose answers `tamper` changes
+fn run(runner: &TranspilerRunner, scenario: u32, tamper: Tamper) -> (Outcome, Log) {
+    let log = Rc::new(RefCell::new(Log::default()));
+    let mut oracle = QueryDispatcher::new(RunMode::RiscVRun);
+    oracle.add_external_processor(Responder {
+        tamper,
+        log: log.clone(),
+    });
+    let source = CountedReads {
+        source: GuestSource::new([scenario], oracle),
+        log: log.clone(),
     };
-    let result = catch_unwind(AssertUnwindSafe(|| runner.run_with_source(input)));
-    match result {
+    let result = catch_unwind(AssertUnwindSafe(|| runner.run_with_source(source)));
+    let mut log = log.take();
+    let outcome = match result {
         Ok(Ok(ExecutionResult {
             receipt,
             cycles_executed,
@@ -145,13 +229,15 @@ fn run(runner: &TranspilerRunner, words: &[u32], log: &mut Log, verbose: bool) -
                 .or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()))
                 .unwrap_or_default(),
         ),
-    }
+    };
+    (outcome, log)
 }
 
-/// A guest failure: its panic (an illegal instruction) or the end of the input
+/// A guest failure: its panic (an illegal instruction), or a read past the end of an answer,
+/// which the dispatcher refuses
 fn trapped(outcome: &Outcome) -> bool {
     matches!(outcome, Outcome::Failed(text)
-        if text.contains("Illegal instruction") || text.contains("must have an answer"))
+        if text.contains("Illegal instruction") || text.contains("no response is prepared"))
 }
 
 /// A deterministic generator for the sample (xorshift64*)
@@ -227,77 +313,52 @@ fn c_runtime_image() {
         "a tape for csr-oracle builds only"
     );
     let runner = runner(&path);
-    let input = |scenario: u32, tape: &[u32]| [&[scenario], tape].concat();
 
-    // The honest run: every result as natively, and every tape word read, no more
-    let mut log = Log::default();
-    let honest = run(&runner, &input(0, &tape), &mut log, true);
+    // The honest run: every result as natively, the answers of the dispatcher are the tape of
+    // the native recording, and the guest reads every word of them (a read past an answer fails
+    // the run)
+    let (honest, log) = run(&runner, 0, Tamper::Nothing);
     let Outcome::Stopped { output, final_pc } = honest else {
         panic!("C runtime fixture failed: {honest:?}");
     };
     assert_eq!(output[0], 0, "C runtime fixture");
     assert_eq!(output[1], digest, "the results differ from the native ones");
-    assert_eq!(log.read, 1 + tape.len(), "the tape is not read exactly");
-    assert!(log.pending.is_none());
+    assert!(
+        log.tape == tape,
+        "the dispatcher served {} words, which are not the {} of the native recording",
+        log.tape.len(),
+        tape.len()
+    );
+    assert_eq!(log.read, 1 + tape.len(), "the answers are not read exactly");
     // Builds without csr-oracle send no query at all
-    assert_eq!(!log.queries.is_empty(), reads_hints);
+    assert_eq!(!log.answers.is_empty(), reads_hints);
     let honest_cycles = log.cycles;
-    let answers: Vec<Answer> = log
-        .queries
-        .iter()
-        .enumerate()
-        .map(|(i, query)| {
-            let end = log
-                .queries
-                .get(i + 1)
-                .map_or(1 + tape.len(), |next| next.start);
-            (*query, query.start - 1..end - 1)
-        })
-        .collect();
-    if let Some((first, _)) = answers.first() {
-        assert_eq!(first.start, 1, "tape words read before the first query");
-    }
+    let answers = log.answers;
     assert!(
         answers.iter().all(|(_, words)| !words.is_empty()),
         "a query took no answer"
     );
     let accepted = |outcome: &Outcome| *outcome == Outcome::Stopped { output, final_pc };
 
-    // A word past the tape is left unread
-    let mut log = Log::default();
-    let extended = run(
-        &runner,
-        &input(0, &[&tape[..], &[0x5eed_5eed]].concat()),
-        &mut log,
-        true,
-    );
-    assert!(accepted(&extended), "{extended:?}");
-    assert_eq!(log.read, 1 + tape.len());
-
     let (mut tampered, mut unchanged) = (0, 0);
     if reads_hints {
-        // A truncated tape traps, at its last word or halfway
+        // Answers cut short trap, at the last word or halfway
         for len in [tape.len() - 1, tape.len() / 2] {
-            let outcome = run(&runner, &input(0, &tape[..len]), &mut Log::default(), false);
-            assert!(trapped(&outcome), "a tape of {len} words: {outcome:?}");
+            let (outcome, _) = run(&runner, 0, Tamper::Truncate(len));
+            assert!(trapped(&outcome), "{len} words of answers: {outcome:?}");
         }
-        // The other root in every secp256k1 square-root answer (op 0: the root's Montgomery
-        // words, then the flag) is valid too, and must leave every result unchanged
-        let mut other_roots = tape.clone();
-        let mut roots = 0;
-        for (query, words) in &answers {
-            if query.id == QUERY_IDS[0] && query.op == 0 && words.len() == 9 {
-                negate_secp256k1(&mut other_roots[words.start..words.start + 8]);
-                roots += 1;
-            }
-        }
+        // The other root in every secp256k1 square-root answer is valid too, and must leave every
+        // result unchanged
+        let roots = answers
+            .iter()
+            .filter(|(query, words)| query.is_secp256k1_root(words))
+            .count();
         assert!(roots > 0, "the fixture takes square roots");
-        let outcome = run(&runner, &input(0, &other_roots), &mut Log::default(), true);
+        let (outcome, _) = run(&runner, 0, Tamper::OtherRoots);
         assert!(accepted(&outcome), "the other roots: {outcome:?}");
-        // An all-zero tape traps
-        let zeroes = vec![0; tape.len()];
-        let outcome = run(&runner, &input(0, &zeroes), &mut Log::default(), false);
-        assert!(trapped(&outcome), "an all-zero tape: {outcome:?}");
+        // All-zero answers trap
+        let (outcome, _) = run(&runner, 0, Tamper::Zeroes);
+        assert!(trapped(&outcome), "all-zero answers: {outcome:?}");
 
         // Tampered words (XOR 1): the guest fails, or every result is as it was
         let positions = tamper_positions(tape.len(), &answers);
@@ -319,9 +380,7 @@ fn c_runtime_image() {
                         let Some(&position) = positions.get(i) else {
                             break;
                         };
-                        let mut words = input(0, &tape);
-                        words[1 + position] ^= 1;
-                        let outcome = run(&runner, &words, &mut Log::default(), false);
+                        let (outcome, _) = run(&runner, 0, Tamper::Flip(position));
                         if accepted(&outcome) {
                             unchanged_count.fetch_add(1, Ordering::Relaxed);
                         } else if !trapped(&outcome) {

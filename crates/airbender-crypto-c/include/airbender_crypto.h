@@ -34,7 +34,7 @@ extern "C" {
  * them to words if they fit in capacity, and otherwise keeps them for the next end; words may
  * be NULL with capacity 0 (a size query). begin restarts an active recording and drops words
  * that were not copied. Calls outside a recording take the path without hints. Recordings are
- * per thread (see README.md for airbender-crypto/proving).
+ * per thread (see README.md for airbender-crypto/bigint_delegation).
  */
 void airbender_crypto_record_begin(void);
 size_t airbender_crypto_record_end(uint32_t* words, size_t capacity);

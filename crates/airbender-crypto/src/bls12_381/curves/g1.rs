@@ -10,9 +10,9 @@ use ark_ec::{
 use ark_ff::{AdditiveGroup, Field, One, PrimeField, Zero};
 use ruint::aliases::U512;
 
-#[cfg(bigint_ops)]
+#[cfg(bigint_delegation)]
 use crate::ark_ff_delegation::{BigIntMacro as BigInt, MontFp};
-#[cfg(not(bigint_ops))]
+#[cfg(not(bigint_delegation))]
 use ark_ff::{BigInt, MontFp};
 use ark_serialize::{Compress, SerializationError};
 use core::ops::Neg;
@@ -251,7 +251,7 @@ pub fn is_in_subgroup_with_divider<D: crate::affine_glv::Divider<Fq>>(
 /// subtraction makes it canonical), where `from_sign_and_limbs` would run arkworks' software
 /// multiplication. Longer inputs take `from_sign_and_limbs`.
 pub fn scalar_from_limbs(scalar: &[u64]) -> Fr {
-    #[cfg(bigint_ops)]
+    #[cfg(bigint_delegation)]
     if scalar.len() <= 4 {
         let mut repr = <Fr as PrimeField>::BigInt::default();
         repr.as_mut()[..scalar.len()].copy_from_slice(scalar);
@@ -545,7 +545,6 @@ mod tests {
         use super::{is_in_subgroup_with_divider, Config, Fq, G1Affine};
         use crate::affine_glv::InvertingDivider;
         use ark_ec::short_weierstrass::SWCurveConfig;
-        use ark_ec::AffineRepr;
         use ark_ff::{PrimeField, UniformRand};
         // random values through the reference field: `Fq::rand` of the 512-bit representation
         // of the delegation rejects almost every sample

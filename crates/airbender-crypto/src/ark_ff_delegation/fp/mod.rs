@@ -958,7 +958,7 @@ impl<P: FpConfig<N>, const N: usize> From<BigInt<N>> for Fp<P, N> {
 }
 
 // the delegated representation only
-#[cfg(all(test, bigint_ops))]
+#[cfg(all(test, bigint_delegation))]
 mod tests {
     use super::*;
     use ark_ec::short_weierstrass::SWFlags;

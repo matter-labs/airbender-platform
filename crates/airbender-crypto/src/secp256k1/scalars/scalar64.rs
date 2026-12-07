@@ -61,7 +61,7 @@ impl ScalarInner {
         Self(U256::from_be_slice(bytes))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "secp256k1-static-context"))]
     pub(super) fn from_be_bytes(bytes: &[u8; 32]) -> Self {
         Self(U256::from_be_slice(bytes))
     }
