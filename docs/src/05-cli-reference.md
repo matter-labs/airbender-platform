@@ -199,23 +199,26 @@ cargo airbender generate-vk ./dist/app/app.bin --output vk.bin
 
 ## `verify-proof`
 
-Verifies a real proof against a verification key.
+Verifies a real proof against a verification key and the program it was generated for.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--vk <file>` | Verification key file (required) |
+| `--app-bin <file>` | The program's `app.bin` (required); its `app.text` sibling is resolved automatically |
 | `--expected-output <words>` | Expected public output (comma-separated, decimal or `0x` hex) |
+
+The verification key only pins the program and the proof level, so a real proof is verified against the program itself: keep the program's `dist/` directory next to the proof and pass its `app.bin`.
 
 When `--expected-output` is omitted, only proof/VK validity is checked (with a warning). Fewer than 8 words are zero-padded.
 The proof and VK files carry their security level, so no `--security` flag is needed for verification.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 42
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 0x2a
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 42
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 0x2a
 ```
 
 ---

@@ -12,6 +12,7 @@ description = "Shared crypto primitives for Airbender host and guest programs"
 readme = "README.md"
 
 [dependencies]
+airbender-oracle = { path = "../airbender-oracle" }
 common_constants = { workspace = true }
 riscv_common = { workspace = true }
 blake2 = { workspace = true }
@@ -51,7 +52,12 @@ num-traits = { workspace = true }
 # ark-bls12-381 = { path = "../../git_copies/algebra/curves/bls12_381", default-features = false, features = ["curve", "scalar_field"] }
 
 [dev-dependencies]
-airbender-host = { path = "../airbender-host", default-features = false }
+# The software implementation of the evaluator under `blake2s::path_hasher`, for its tests on
+# targets without `blake_delegation`
+blake2s_u32 = { workspace = true }
+# The oracle side (`airbender_oracle::QuerierMemory` and the simulator crate behind it), which
+# the unit tests use without `oracle_implementations`
+airbender-oracle = { path = "../airbender-oracle", features = ["oracle_processor"] }
 ruint = { workspace = true }
 ark-std = { workspace = true, features = ["std"] }
 zeroize = { workspace = true }
@@ -63,21 +69,68 @@ hex-literal = { workspace = true }
 ark-test-curves = { workspace = true, features = ["secp256k1", "bls12_381_curve"] }
 rand_core = { workspace = true, features = ["getrandom"] }
 rand_chacha = { workspace = true }
+# The permutation behind `sha3` (already in the lock file), for the host tests of `sha3::rv64`
+keccak = { version = "0.1", default-features = false }
 
 [features]
 # forward = ["blake2"]
 forward = []
-proving = ["single_round_with_control", "bigint_ops", "secp256k1-static-context", "keccak_special5"]
-default = ["forward", "secp256k1-static-context"]
-# bigint_ops = ["zeroize", "num-bigint", "num-traits", "num-integer"]
-bigint_ops = []
-keccak_special5 = []
-single_round_with_control = ["blake2s_u32/blake2_with_compression"]
+# The set of the RV32 guest: the three delegations, the hinted paths and the static context.
+# For `riscv32` only, as `blake_delegation` is. A host that runs the code of that guest selects
+# `bigint_delegation` and `keccak_delegation`, which are emulated there.
+proving = [
+    "blake_delegation",
+    "bigint_delegation",
+    "keccak_delegation",
+    "hinted_operations",
+    "secp256k1-static-context",
+]
+default = ["forward", "secp256k1-static-context", "hinted_operations"]
+# The hinted paths of the primitives: the oracle witnesses (`hints`) in the recovery, the pairing
+# checks, the MSMs, KZG and ModExp. Independent of `bigint_delegation`: the answers are read in the
+# representation of the fields of the build.
+hinted_operations = []
+# Links `std` for one thing: hint readers can tell that a panic is unwinding (see `hints`), on
+# native hosts, which unwind; the guest stops at a panic and needs nothing.
+std = []
+# The oracle side on a native host: the implementations that compute the witnesses
+# (`*/oracle_implementations`, `oracle_common`), which allocate, and the recorder of the hint
+# tape. They read the querier's memory through Airbender's `QuerierMemory`, which lives in its
+# simulator crate (`riscv_transpiler::oracle`, through `airbender-oracle/oracle_processor`): a
+# host-only dependency, never a guest's.
+oracle_implementations = ["hinted_operations", "alloc", "airbender-oracle/oracle_processor"]
+# The oracle side as a responder of the oracle protocol (`CryptoHints`, an
+# `OracleQueryProcessor` of `riscv_transpiler::oracle`), which a host registers with its
+# `QueryDispatcher`.
+oracle_processor = ["oracle_implementations"]
+# The delegations of the Airbender machine. A feature selects its delegation on every target:
+# on `riscv32` it is the real one, elsewhere it is emulated in software (see `build.rs`).
+#
+# The bigint delegation (256-bit operations) for the field arithmetic, with its representations
+# of the fields. Emulated off `riscv32`: the RV32 code runs and is tested natively.
+bigint_delegation = []
+# The keccak delegation (the permutation) under Keccak-256. Emulated off `riscv32`.
+keccak_delegation = []
+# The blake2s delegation (a round function with control, in Airbender's `blake2s_u32`) under
+# Blake2s-256 and the Merkle path hasher. `riscv32` only: a compile error on other targets.
+blake_delegation = ["blake2s_u32/blake2_with_compression"]
+# The RV64 machine of Binbender. Its features build for `riscv64` only, and never together with
+# a delegation of the Airbender machine: a compile error otherwise (see `lib.rs`). Without them
+# `riscv64` is a 64-bit target like any other.
+#
+# The build is a guest of that machine (RV64I that multiplies with `MUL` and `MULHU` only, one
+# thread, no interrupts) and takes the paths written for it where they differ from those of a
+# 64-bit host.
+binbender_guest = []
+# Keccak-256 of the RV64 Binbender guest (`sha3::rv64`): the sponge around a Keccak-f[1600] in RV64
+# assembly today, and the place of the keccak delegation of that machine once it has one.
+binbender_keccak_delegation = ["binbender_guest"]
 blake2s_tests = []
 secp256k1-static-context = []
 # Experimental: evmone-like structure of the ecrecover's multi-scalar multiplication (fixed windows for G,
-# joint NAF for the recovered point). Applies to the delegation-based field (`bigint_ops`) only.
+# joint NAF for the recovered point). Applies to the delegation-based field (`bigint_delegation`) only.
 secp256k1-shamir-msm = []
+# The allocating endpoints (the pairing checks and the MSMs) and `ECMultContext::new_in`
 alloc = []
 sha3_tests = []
 testing = []

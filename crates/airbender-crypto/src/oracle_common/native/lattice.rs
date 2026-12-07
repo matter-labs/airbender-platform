@@ -1,72 +1,60 @@
-//! The prover's side of the witnessed recovery (`recover_witnessed`): the key by the plain
-//! recovery, and the coefficients by lattice reduction (the integral LLL of Cohen, Algorithm
-//! 2.6.7, in dimension 4). Host only.
+//! The short vectors that witnessed scalar multiplications are checked with (the secp256k1
+//! recovery in `secp256k1::recover_witnessed`, the multiplications of `affine_glv::check_mul_witness`): for a
+//! group of prime order `n` with an endomorphism of eigenvalue `λ`, a short non-zero vector of
+//! the lattice `{(a, b, c, d) : (a + b λ) t ≡ c + d λ (mod n)}`, by lattice reduction (the
+//! integral LLL of Cohen, Algorithm 2.6.7, in dimension 4). Host only.
 
-use super::context::ECRECOVER_CONTEXT;
-use super::hooks::{DefaultSecp256k1Hooks, RecoveryWitness};
-use super::points::Affine;
-use super::recover::compute_from_point;
-use super::recover_witnessed::WITNESS_COEFFICIENT_BITS;
-use super::scalars::Scalar;
-// the crate links `alloc` only with its `alloc` feature; this host-only module (where the
-// final binary has an allocator) links it on its own
-extern crate alloc;
+use crate::affine_glv::{MulWitness, WITNESS_COEFFICIENT_BITS};
 use alloc::vec;
 use alloc::vec::Vec;
+use ark_ec::scalar_mul::glv::GLVConfig;
+use ark_ec::short_weierstrass::{Affine, SWCurveConfig};
+use ark_ec::{AffineRepr, CurveGroup};
+use ark_ff::{BigInteger, PrimeField};
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
-/// The witness for the signature `(r, s)` of `message` (reduced) with the point `point`, as the
-/// `Secp256k1Hooks::recovery_witness` hook of a prover answers: `None` when the recovered key is
-/// the point at infinity (the recovery fails then, computed), or when no short enough vector
-/// was found (it always is: the bound is well above the Minkowski bound)
-pub fn recovery_witness(
-    point: &Affine,
-    r: &Scalar,
-    s: &Scalar,
-    message: &Scalar,
-) -> Option<RecoveryWitness> {
-    let key = compute_from_point(
-        point,
-        *r,
-        *s,
-        *message,
-        &ECRECOVER_CONTEXT,
-        &mut DefaultSecp256k1Hooks,
-    )
-    .ok()?;
-    let mut key_x = [0u8; 32];
-    let mut key_y = [0u8; 32];
-    key.write_coordinates(&mut key_x, &mut key_y);
-    Some(RecoveryWitness {
-        key_x,
-        key_y,
-        coefficients: decompose_4d(r, s)?,
+/// The witness of `k p` for the check of `affine_glv::check_mul_witness`: the product by the
+/// plain multiplication, and a short vector of the lattice of `k`. `None` (the querier computes
+/// the product then) if the product is the point at infinity, or if no short enough vector was
+/// found (it always is: the bound is well above the Minkowski bound).
+pub fn mul_witness<C: SWCurveConfig + GLVConfig>(
+    p: &Affine<C>,
+    k: C::ScalarField,
+) -> Option<MulWitness<C::BaseField>> {
+    let product = p.mul_bigint(k.into_bigint()).into_affine();
+    if product.infinity {
+        return None;
+    }
+    let big = |limbs: <C::ScalarField as PrimeField>::BigInt| {
+        BigInt::from_bytes_le(Sign::Plus, &limbs.to_bytes_le())
+    };
+    let coefficients = short_vector_4d(
+        &big(k.into_bigint()),
+        &big(C::LAMBDA.into_bigint()),
+        &big(C::ScalarField::MODULUS),
+        WITNESS_COEFFICIENT_BITS,
+    )?;
+    Some(MulWitness {
+        x: product.x,
+        y: product.y,
+        coefficients,
     })
 }
 
-fn big(scalar: &Scalar) -> BigInt {
-    let bytes: [u8; 32] = scalar.to_repr().into();
-    BigInt::from_bytes_be(Sign::Plus, &bytes)
-}
-
-/// A short non-zero vector `(a, b, c, d)` with `(a + b λ) r ≡ (c + d λ) s (mod n)`, every
-/// coordinate within `WITNESS_COEFFICIENT_BITS` bits
-pub fn decompose_4d(r: &Scalar, s: &Scalar) -> Option<[i128; 4]> {
-    // the order: minus one, plus one
-    let n = big(&-Scalar::ONE) + BigInt::one();
-    let lambda = big(&-Scalar::MINUS_LAMBDA);
-    // t = r / s
-    let mut t = *r;
-    t *= s.invert_vartime();
-    let t = big(&t);
+/// A non-zero vector `(a, b, c, d)` with `(a + b λ) t ≡ c + d λ (mod n)` and every coordinate
+/// below `2^bits` in absolute value, for `t` and `lambda` reduced modulo `n`; `None` if the
+/// reduction finds none that short. The lattice has determinant `n`, so it has a vector with
+/// coordinates up to `n^(1/4)`, and the reduced basis starts with one within `2^(3/4)` of
+/// that in norm: for a 256-bit `n`, coordinates below `2^65`.
+pub fn short_vector_4d(t: &BigInt, lambda: &BigInt, n: &BigInt, bits: usize) -> Option<[i128; 4]> {
     // the lattice: c ≡ a t + b λ t - d λ (mod n)
-    let lambda_t = (&lambda * &t) % &n;
-    let minus_lambda = &n - &lambda;
+    let lambda_t = (lambda * t) % n;
+    let minus_lambda = n - lambda;
     let basis = vec![
-        vec![BigInt::one(), BigInt::zero(), t, BigInt::zero()],
+        vec![BigInt::one(), BigInt::zero(), t.clone(), BigInt::zero()],
         vec![BigInt::zero(), BigInt::one(), lambda_t, BigInt::zero()],
-        vec![BigInt::zero(), BigInt::zero(), n, BigInt::zero()],
+        vec![BigInt::zero(), BigInt::zero(), n.clone(), BigInt::zero()],
         vec![BigInt::zero(), BigInt::zero(), minus_lambda, BigInt::one()],
     ];
     let reduced = lll(basis);
@@ -74,7 +62,7 @@ pub fn decompose_4d(r: &Scalar, s: &Scalar) -> Option<[i128; 4]> {
         .iter()
         .filter(|v| v.iter().any(|x| !x.is_zero()))
         .min_by_key(|v| v.iter().map(|x| x.abs()).max().unwrap())?;
-    let bound = BigInt::one() << WITNESS_COEFFICIENT_BITS;
+    let bound = BigInt::one() << bits;
     if shortest.iter().any(|x| x.abs() >= bound) {
         return None;
     }
@@ -105,6 +93,8 @@ fn div_round(a: &BigInt, b: &BigInt) -> BigInt {
 /// Cohen, A Course in Computational Algebraic Number Theory, Algorithm 2.6.7 (integral LLL),
 /// with `delta = 3/4`. `d[i]` is the Gram determinant of the first `i` vectors (`d[0] = 1`),
 /// `lambda[k][j]` the scaled Gram-Schmidt coefficient `mu[k][j] d[j + 1]`.
+// the index loops follow the algorithm's statement
+#[allow(clippy::needless_range_loop)]
 fn lll(mut b: Vec<Vec<BigInt>>) -> Vec<Vec<BigInt>> {
     let n = b.len();
     let dot = |x: &[BigInt], y: &[BigInt]| -> BigInt { x.iter().zip(y).map(|(p, q)| p * q).sum() };

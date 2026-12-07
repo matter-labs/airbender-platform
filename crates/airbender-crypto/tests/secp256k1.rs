@@ -1,3 +1,6 @@
+// `recover` is the recovery on the static context
+#![cfg(feature = "secp256k1-static-context")]
+
 use airbender_crypto::secp256k1::recover;
 use airbender_crypto::{
     k256::elliptic_curve::{ops::Reduce, rand_core::OsRng},
@@ -52,7 +55,7 @@ fn selftest() {
             hasher.update(&message);
             let res = hasher.finalize();
             let mut hash_bytes = [0u8; 32];
-            hash_bytes.copy_from_slice(&res);
+            hash_bytes.copy_from_slice(res.as_ref());
             hash_bytes
         };
 

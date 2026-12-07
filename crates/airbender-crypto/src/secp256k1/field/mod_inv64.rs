@@ -6,6 +6,7 @@ use core::{
     ops::{Mul, Neg},
 };
 
+#[cfg(any(secp256k1_field_4x64, test))]
 use super::field_5x52::FieldElement5x52;
 
 /// Transition matrix
@@ -412,6 +413,7 @@ impl Signed62 {
         r
     }
 
+    #[cfg(any(secp256k1_field_4x64, test))]
     #[inline(always)]
     pub(super) const fn to_field_elem(self) -> FieldElement5x52 {
         let m52 = u64::MAX >> 12;

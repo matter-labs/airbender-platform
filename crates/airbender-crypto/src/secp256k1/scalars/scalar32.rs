@@ -61,6 +61,8 @@ impl ScalarInner {
         Self(U256::from_be_slice(bytes))
     }
 
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     pub(super) fn from_be_bytes(bytes: &[u8; 32]) -> Self {
         Self(U256::from_be_slice(bytes))
     }
@@ -112,7 +114,7 @@ impl ScalarInner {
         (Self(r1), Self(r2))
     }
 
-    pub(super) fn eq_mod(&self, other: &Self, modulus: &Self) -> bool {
+    pub(super) fn eq_mod(&self, other: &Self, _modulus: &Self) -> bool {
         let (order, _) =
             crate::k256::elliptic_curve::bigint::NonZero::<crate::k256::U256>::const_new(
                 Self::ORDER.0,

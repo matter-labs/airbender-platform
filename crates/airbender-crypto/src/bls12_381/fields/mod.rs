@@ -1,46 +1,22 @@
-// #[cfg(any(all(target_arch = "riscv32", feature = "bigint_ops"), test))]
+// #[cfg(any(all(target_arch = "riscv32", bigint_delegation), test))]
 // pub mod fq;
-// #[cfg(any(all(target_arch = "riscv32", feature = "bigint_ops"), test))]
+// #[cfg(any(all(target_arch = "riscv32", bigint_delegation), test))]
 // pub use self::fq::{init, Fq};
 
-#[cfg(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-))]
+#[cfg(bigint_delegation)]
 pub mod fq;
-#[cfg(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-))]
+#[cfg(bigint_delegation)]
 pub use self::fq::Fq;
 
-#[cfg(not(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-)))]
+#[cfg(not(bigint_delegation))]
 pub use ark_bls12_381::Fq;
 
-#[cfg(not(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-)))]
+#[cfg(not(bigint_delegation))]
 pub use ark_bls12_381::Fr;
 
-#[cfg(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-))]
+#[cfg(bigint_delegation)]
 pub mod fr;
-#[cfg(any(
-    all(target_arch = "riscv32", feature = "bigint_ops"),
-    test,
-    feature = "proving"
-))]
+#[cfg(bigint_delegation)]
 pub use self::fr::Fr;
 
 pub mod fq2;

@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/airbender-crypto",
+    "crates/airbender-crypto-c",
+    "crates/airbender-oracle",
     "crates/airbender-core",
     "crates/airbender-build",
     "crates/airbender-codec",
@@ -25,6 +27,8 @@ exclude = [
     "examples/revm-basic/shared",
     "examples/ecrecover-hooks/guest",
     "examples/ecrecover-hooks/host",
+    "examples/oracle-hints/guest",
+    "examples/oracle-hints/host",
 ]
 resolver = "2"
 
@@ -64,8 +68,6 @@ insta = "1"
 tera = { version = "1", default-features = false }
 
 # Dependencies for airbender-crypto
-common_constants = { path = "../zksync-airbender/common_constants", default-features = false }
-blake2s_u32 = { path = "../zksync-airbender/blake2s_u32", default-features = false }
 blake2 = { version = "0.10", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 k256 = { version = "0.13", default-features = false }
@@ -93,16 +95,18 @@ ark-test-curves = { version = "0.5", default-features = false }
 rand_core = { version = "0.6.4", default-features = false }
 rand_chacha = { version = "0.3", default-features = false }
 
-# Airbender dependencies: the GKR-based prover stack. For now they point at a
-# local checkout of zksync-airbender on branch `av_add_signed_mul_div_in_simulator`
-# (`av_gkr_compiler` + signed mul/div in the interpreter); switch back to
-# `git = ..., branch = ...` once that lands upstream. `prover_pipeline` bundles
-# the CPU program prover, the GPU execution prover (behind its `gpu` feature)
-# and the recursion driver + native verification.
-riscv_common = { path = "../zksync-airbender/riscv_common" }
-riscv_transpiler = { path = "../zksync-airbender/riscv_transpiler" }
-prover_pipeline = { path = "../zksync-airbender/prover_pipeline", default-features = false }
-field = { path = "../zksync-airbender/field" }
+# Airbender dependencies: the GKR-based prover stack, from the `av_gkr_compiler` branch of
+# zksync-airbender (`Cargo.lock` pins the commit; `cargo update -p riscv_transpiler` and the
+# example lockfiles move it). `prover_pipeline` bundles the CPU program prover, the GPU
+# execution prover (behind its `gpu` feature) and the recursion driver + native verification.
+common_constants = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler", default-features = false }
+blake2s_u32 = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler", default-features = false }
+riscv_common = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler" }
+# Without the JIT (its assembler and disassembler crates), which `airbender-host` enables: the
+# oracle side of `airbender-oracle` does not need it
+riscv_transpiler = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler", default-features = false }
+prover_pipeline = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler", default-features = false }
+field = { git = "https://github.com/matter-labs/zksync-airbender", branch = "av_gkr_compiler" }
 
 # These packages can require too much stack space to compile,
 # which can be increased with `RUST_MIN_STACK=16777216` environment variable.

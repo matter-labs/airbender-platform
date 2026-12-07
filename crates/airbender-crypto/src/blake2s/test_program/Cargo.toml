@@ -16,4 +16,4 @@ crypto = { package = "airbender-crypto", path = "../../../", features = ["blake2
 [workspace]
 
 [features]
-single_round_with_control = ["crypto/single_round_with_control"]
+blake_delegation = ["crypto/blake_delegation"]

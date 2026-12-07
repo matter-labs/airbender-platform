@@ -33,13 +33,17 @@ impl AffineConst {
     };
 
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const X_MAGNITUDE_MAX: u32 = 4;
     #[cfg(debug_assertions)]
+    // TODO: Investigate the correct approach to avoid warning here
+    #[allow(dead_code)]
     const Y_MAGNITUDE_MAX: u32 = 4;
 
     #[inline(always)]
     pub(crate) const fn assert_verify(&self) {
-        #[cfg(all(debug_assertions, not(feature = "bigint_ops")))]
+        #[cfg(all(debug_assertions, not(bigint_delegation)))]
         {
             debug_assert!(self.x.0.magnitude <= Self::X_MAGNITUDE_MAX);
             debug_assert!(self.y.0.magnitude <= Self::Y_MAGNITUDE_MAX);
@@ -114,14 +118,14 @@ impl Affine {
         infinity: false,
     };
 
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(secp256k1_weak_field)))]
     const X_MAGNITUDE_MAX: u32 = 4;
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(secp256k1_weak_field)))]
     const Y_MAGNITUDE_MAX: u32 = 4;
 
     #[inline(always)]
     pub(crate) const fn assert_verify(&self) {
-        #[cfg(all(debug_assertions, not(feature = "bigint_ops")))]
+        #[cfg(all(debug_assertions, not(secp256k1_weak_field)))]
         {
             debug_assert!(self.x.0.magnitude <= Self::X_MAGNITUDE_MAX);
             debug_assert!(self.y.0.magnitude <= Self::Y_MAGNITUDE_MAX);
@@ -132,6 +136,29 @@ impl Affine {
         self.infinity || (self.x.is_zero() && self.y.is_zero())
     }
 
+    /// Parse canonical finite coordinates and validate the curve equation.
+    // Its only caller, `verify_prehash_with_hooks`, needs the static context
+    #[cfg(feature = "secp256k1-static-context")]
+    pub(crate) fn from_coordinates(bytes: &[u8; 64]) -> Option<Self> {
+        let x = FieldElement::from_bytes(bytes[..32].try_into().unwrap())?;
+        let y = FieldElement::from_bytes(bytes[32..].try_into().unwrap())?;
+        let mut yy = y;
+        yy.square_in_place();
+        let mut xxx = x;
+        xxx.square_in_place();
+        xxx.mul_in_place(&x);
+        xxx.add_int_in_place(7);
+        yy.sub_in_place(&xxx);
+        if !yy.normalizes_to_zero() {
+            return None;
+        }
+        Some(Self {
+            x,
+            y,
+            infinity: false,
+        })
+    }
+
     pub fn decompress(x_bytes: &FieldBytes, y_is_odd: bool) -> Option<Self> {
         Self::decompress_with_hooks(
             x_bytes,
@@ -140,7 +167,7 @@ impl Affine {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "secp256k1-static-context"))]
     pub(crate) fn set_xo_for_tests(&mut self, x: &FieldElement, y_is_odd: bool) -> bool {
         self.set_xo(x, y_is_odd)
     }
@@ -211,7 +238,7 @@ impl Affine {
             self.y.negate_in_place(1);
             // back to magnitude 1 (a negation gives 2): the affine recovery takes the point as
             // a table entry of magnitude 1 and negates it again
-            #[cfg(not(feature = "bigint_ops"))]
+            #[cfg(not(secp256k1_weak_field))]
             self.y.normalize_weak_in_place();
         }
 

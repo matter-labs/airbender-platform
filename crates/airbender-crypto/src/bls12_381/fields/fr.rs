@@ -1,5 +1,5 @@
-#[cfg(all(target_arch = "riscv32", not(feature = "bigint_ops")))]
-compile_error!("feature `bigint_ops` must be activated for RISC-V target");
+#[cfg(all(target_arch = "riscv32", not(bigint_delegation)))]
+compile_error!("feature `bigint_delegation` must be activated for RISC-V target");
 
 use crate::ark_ff_delegation::{BigInt, BigIntMacro, Fp, Fp256, MontBackend, MontConfig};
 use crate::bigint_delegation::{u256, DelegatedModParams, DelegatedMontParams};

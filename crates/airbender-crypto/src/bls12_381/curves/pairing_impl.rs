@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(bigint_delegation)]
+use crate::ark_ff_delegation::MontFp;
 use crate::bls12_381::{Fq12, Fq2};
 use crate::extension_tower::*;
 use ark_ec::bls12::g2::EllCoeff;
@@ -9,6 +11,8 @@ use ark_ec::AffineRepr;
 use ark_ec::CurveGroup;
 use ark_ff::BitIteratorBE;
 use ark_ff::Field;
+#[cfg(not(bigint_delegation))]
+use ark_ff::MontFp;
 use ark_ff::One;
 use ark_serialize::CanonicalDeserialize;
 use ark_serialize::CanonicalSerialize;
@@ -34,7 +38,7 @@ impl Bls12_381 {
     /// of pairs, the first one started at `initial` instead of `1` and multiplied by `initial` at
     /// the set bits of `|u|`, so that the result is `initial^|u| f`: the accumulator goes through
     /// the double-and-add of the exponent, and the residue witness pairing check
-    /// (`crate::residue_witness`) gets `d^|u|` almost for free (the squarings are the loop's
+    /// (`crate::oracle_common::residue_witness`) gets `d^|u|` almost for free (the squarings are the loop's
     /// own). Unlike `multi_miller_loop` the result is not conjugated for the negative seed: the
     /// conjugation changes it by an `r`-th residue only, which the check is invariant to, and
     /// which the final exponentiation would remove.
@@ -432,8 +436,8 @@ impl From<G2Affine> for G2PreparedNoAlloc {
                 normalized: false,
             }
         } else {
-            use ark_ff::AdditiveGroup;
-            let two_inv = Fq::one().double().inverse().unwrap();
+            const TWO_INV: Fq = MontFp!("2001204777610833696708894912867952078278441409969503942666029068062015825245418932221343814564507832018947136279894");
+            let two_inv = TWO_INV;
             let mut i = 0;
             let mut ell_coeffs: [MaybeUninit<EllCoeff<Config>>; BLS12_381_NUM_ELL_COEFFS] =
                 [const { MaybeUninit::uninit() }; BLS12_381_NUM_ELL_COEFFS];
@@ -682,7 +686,8 @@ impl CanonicalDeserialize for G2PreparedNoAlloc {
     }
 }
 
-#[cfg(test)]
+// the delegated representation only
+#[cfg(all(test, bigint_delegation))]
 mod test {
     use super::*;
     use crate::bls12_381::{Fq6, Fr};

@@ -1,5 +1,5 @@
-#[cfg(all(target_arch = "riscv32", not(feature = "bigint_ops")))]
-compile_error!("feature `bigint_ops` must be activated for RISC-V target");
+#[cfg(all(target_arch = "riscv32", not(bigint_delegation)))]
+compile_error!("feature `bigint_delegation` must be activated for RISC-V target");
 
 // Scalar field of bn254 on the bigint delegation: the GLV decomposition of a scalar
 // multiplication runs its Montgomery arithmetic here.
