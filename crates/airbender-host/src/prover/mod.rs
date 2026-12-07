@@ -64,8 +64,9 @@ pub struct ProveResult {
     pub proof: Proof,
     /// Cycles executed by the final proven layer. For [`ProverLevel::Base`]
     /// this is the program's own cycle count; for recursion levels it is the
-    /// cycle count of the last recursion verifier run.
-    pub cycles: u64,
+    /// cycle count of the last recursion verifier run. For the program's own
+    /// cycle count at any level, use [`program_cycles`](Self::program_cycles).
+    pub final_layer_cycles: u64,
     /// Cycles the program itself executed (the base layer), at every level.
     pub program_cycles: u64,
     pub receipt: Receipt,
@@ -159,12 +160,12 @@ pub(super) fn real_prove_result(
     level: ProverLevel,
 ) -> ProveResult {
     let receipt = receipt_from_artifact(&artifact);
-    let cycles = artifact.cycles;
+    let final_layer_cycles = artifact.cycles;
     let program_cycles = artifact.program_cycles;
     let proof = Proof::Real(RealProof::new(security, level, artifact));
     ProveResult {
         proof,
-        cycles,
+        final_layer_cycles,
         program_cycles,
         receipt,
     }

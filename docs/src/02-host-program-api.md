@@ -107,9 +107,10 @@ let prover = program.cpu_prover()
 Real CPU and GPU provers run the GKR-based `prover_pipeline` from `zksync-airbender`
 (`av_gkr_compiler`); only the 100-bit security configuration ships, so
 `SecurityLevel::default()` is the single accepted value. All provers share the same
-interface: `prover.prove(inputs.words())`. `ProveResult::cycles` is the cycle count of the
+interface: `prover.prove(inputs.words())`. `ProveResult::program_cycles` is the program's
+own cycle count at every level; `ProveResult::final_layer_cycles` is the cycle count of the
 final proven layer (the program itself for `ProverLevel::Base`, the last recursion verifier
-otherwise); `ProveResult::program_cycles` is the program's own cycle count at every level.
+otherwise).
 
 ## Verification
 
