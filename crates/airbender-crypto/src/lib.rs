@@ -10,10 +10,11 @@
 // crate linked explicitly. Without this, `--features alloc` does not build at all.
 // Tests use `alloc` too (the oracle side of `hints`).
 // The emulation of the bigint delegation on a host keeps its scratch space per thread
-// (`std::thread_local!`): a host process computes on several threads, the guest on one.
+// (`std::thread_local!`): a host process computes on several threads, the guest on one. The
+// `std` feature links `std` too, for `hints` to tell that a panic is unwinding.
 #[cfg(any(feature = "alloc", test))]
 extern crate alloc;
-#[cfg(all(emulated_delegation, not(test)))]
+#[cfg(all(any(feature = "std", emulated_delegation), not(test)))]
 extern crate std;
 
 // Compile-time checks of the memory layout of the extension field towers and of the affine points,
