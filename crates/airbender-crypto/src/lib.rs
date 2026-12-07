@@ -11,6 +11,8 @@
 // Tests use `alloc` too (the oracle side of `hints`).
 #[cfg(any(feature = "alloc", test))]
 extern crate alloc;
+#[cfg(all(feature = "std", not(test)))]
+extern crate std;
 
 // Compile-time checks of the memory layout of the extension field towers and of the affine points,
 // which are not `repr(C)`: oracles read these values where they are in the memory of the RISC-V

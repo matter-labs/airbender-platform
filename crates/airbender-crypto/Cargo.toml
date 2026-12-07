@@ -79,6 +79,9 @@ default = ["forward", "secp256k1-static-context", "hinted_operations"]
 # checks, the MSMs, KZG and ModExp. Independent of `bigint_ops`: the answers are read in the
 # representation of the fields of the build.
 hinted_operations = []
+# Links `std` for one thing: hint readers can tell that a panic is unwinding (see `hints`), on
+# native hosts, which unwind; the guest stops at a panic and needs nothing.
+std = []
 # The oracle side on a native host: the implementations that compute the witnesses
 # (`*/oracle_implementations`, `oracle_common`), which allocate, and the recorder of the hint
 # tape.

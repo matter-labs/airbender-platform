@@ -16,7 +16,7 @@ airbender-crypto = { path = "../airbender-crypto", default-features = false, fea
 
 # Native builds take hints from a recording on the calling thread: the oracle side of the hints
 [target.'cfg(not(target_arch = "riscv32"))'.dependencies]
-airbender-crypto = { path = "../airbender-crypto", default-features = false, features = ["hinted_operations", "oracle_implementations"] }
+airbender-crypto = { path = "../airbender-crypto", default-features = false, features = ["hinted_operations", "oracle_implementations", "std"] }
 
 [target.'cfg(target_arch = "riscv32")'.dependencies]
 airbender-oracle = { path = "../airbender-oracle" }

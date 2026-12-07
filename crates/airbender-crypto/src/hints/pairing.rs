@@ -168,14 +168,14 @@ impl<O: MemoryOracle> Drop for G2SlopeHints<'_, O> {
 }
 
 /// Whether a panic (a failed hint check) is unwinding: the drops then leave the abandoned answer
-/// unread, since a second panic while unwinding aborts. Known only in this crate's tests, the
-/// one `std` build; elsewhere a native unwind still reads on (on the guest a panic stops
-/// execution). On an error return the drops read the rest, so the next query stays in sync.
+/// unread, since a second panic while unwinding aborts. Known with `std` (and in this crate's
+/// tests); without it a native unwind still reads on, and on the guest a panic stops execution.
+/// On an error return the drops read the rest, so the next query stays in sync.
 #[cfg(any(feature = "hinted_operations", test))]
 fn unwinding() -> bool {
-    #[cfg(test)]
+    #[cfg(any(feature = "std", test))]
     return std::thread::panicking();
-    #[cfg(not(test))]
+    #[cfg(not(any(feature = "std", test)))]
     false
 }
 
