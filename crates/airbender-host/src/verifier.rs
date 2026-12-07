@@ -355,3 +355,262 @@ fn resolve_app_bin_path(path: &Path) -> Result<PathBuf> {
     }
     Ok(app_bin_path)
 }
+
+#[cfg(test)]
+mod tests {
+    //! Real verification of upstream's committed genuine proofs: the `proof_fixtures`
+    //! chain artifacts of `examples/basic_fibonacci` in the pinned zksync-airbender
+    //! checkout. Verification reads the recursion verifier programs from that checkout
+    //! too (the default `FSV_DIR`). A security-level mismatch has no test: the platform's
+    //! and the pipeline's security levels each have a single variant at this pin.
+
+    use super::*;
+    use crate::security::SOUNDNESS_MODE;
+    use full_statement_verifier::host_utils::FsvRecursionChain;
+    use prover_pipeline::{ProofArtifact, SoundnessMode};
+
+    /// The genuine `RecursionUnified` proof of the fixture program, proved in `mode`.
+    fn fixture_artifact(mode: SoundnessMode) -> ProofArtifact {
+        proof_fixtures::read_file(proof_fixtures::chain_artifact(
+            mode.file_suffix(),
+            "unified",
+        ))
+    }
+
+    fn real_proof(level: ProverLevel, artifact: ProofArtifact) -> Proof {
+        Proof::Real(RealProof::new(SecurityLevel::default(), level, artifact))
+    }
+
+    fn genuine_proof() -> Proof {
+        real_proof(
+            ProverLevel::RecursionUnified,
+            fixture_artifact(SOUNDNESS_MODE),
+        )
+    }
+
+    /// `app.bin` of the program the fixtures prove; `app.text` sits next to it.
+    fn fixture_app_bin() -> PathBuf {
+        proof_fixtures::root().join("examples/basic_fibonacci/app.bin")
+    }
+
+    /// Writes a copy of the fixture program to `dir` with `edit` applied to its `app.bin`
+    /// and `app.text` bytes (the loader requires `app.text` to stay a prefix of `app.bin`).
+    fn edited_program(dir: &Path, edit: impl FnOnce(&mut Vec<u8>, &mut Vec<u8>)) -> PathBuf {
+        let mut bin = std::fs::read(fixture_app_bin()).expect("read app.bin");
+        let mut text =
+            std::fs::read(fixture_app_bin().with_extension("text")).expect("read app.text");
+        edit(&mut bin, &mut text);
+        let app_bin = dir.join("app.bin");
+        std::fs::write(&app_bin, bin).expect("write app.bin");
+        std::fs::write(app_bin.with_extension("text"), text).expect("write app.text");
+        app_bin
+    }
+
+    /// Native verification needs more stack than a test thread's 2 MiB default (upstream
+    /// runs its own tests with RUST_MIN_STACK at 1 GiB).
+    fn on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn(f)
+            .expect("spawn verification thread")
+            .join()
+            .expect("verification thread panicked")
+    }
+
+    /// Verifies `proof` with a [`RealVerifier`] at `level` for the program at `app_bin`,
+    /// using the key that verifier generates.
+    fn verify(app_bin: PathBuf, level: ProverLevel, proof: Proof) -> Result<()> {
+        on_large_stack(move || {
+            let verifier = RealVerifierBuilder::new(app_bin, level).build()?;
+            let vk = verifier.generate_vk(SecurityLevel::default())?;
+            verifier.verify(&proof, &vk, VerificationRequest::empty())
+        })
+    }
+
+    fn assert_rejected(result: Result<()>, reason: &str) {
+        match result {
+            Err(HostError::Verification(message)) => assert!(
+                message.contains(reason),
+                "expected a rejection for {reason:?}, got: {message}"
+            ),
+            other => panic!("expected a rejection for {reason:?}, got {other:?}"),
+        }
+    }
+
+    // Recomputing the trusted per-layer parameters dominates the cost of a full
+    // verification (minutes in debug builds), and the pipeline caches them per process:
+    // the checks that need them share this test.
+    #[test]
+    fn verifies_genuine_proof_and_rejects_chains_that_are_not_the_programs() {
+        verify(
+            fixture_app_bin(),
+            ProverLevel::RecursionUnified,
+            genuine_proof(),
+        )
+        .expect("the genuine proof must verify");
+
+        // A self-consistent recursion history whose base layer is not the supplied program.
+        let mut artifact = fixture_artifact(SOUNDNESS_MODE);
+        artifact.chain_end_params[0][0] ^= 1;
+        let (base, layers) = artifact
+            .chain_end_params
+            .split_first()
+            .expect("chain has a base layer");
+        let mut chain = FsvRecursionChain::begin(base);
+        for end_params in layers {
+            chain.extend(end_params);
+        }
+        artifact.chain_hash = chain.hash();
+        artifact.chain_preimage = chain.preimage();
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::RecursionUnified,
+                real_proof(ProverLevel::RecursionUnified, artifact),
+            ),
+            "do not match the trusted per-layer end-params",
+        );
+
+        // A pessimistic-conjecture proof relabeled as the supported soundness mode: its
+        // chain was built from that mode's setups, not the ones recomputed for this mode.
+        let mut artifact = fixture_artifact(SoundnessMode::PessimisticConjecture);
+        artifact.soundness_mode = SOUNDNESS_MODE;
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::RecursionUnified,
+                real_proof(ProverLevel::RecursionUnified, artifact),
+            ),
+            "do not match the trusted per-layer end-params",
+        );
+    }
+
+    #[test]
+    fn rejects_an_inconsistent_recursion_chain() {
+        let mut artifact = fixture_artifact(SOUNDNESS_MODE);
+        artifact.chain_hash[0] ^= 1;
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::RecursionUnified,
+                real_proof(ProverLevel::RecursionUnified, artifact),
+            ),
+            "chain_hash/chain_preimage do not match chain_end_params",
+        );
+
+        let mut artifact = fixture_artifact(SOUNDNESS_MODE);
+        let last = artifact.chain_end_params.len() - 1;
+        artifact.chain_end_params[last][0] ^= 1;
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::RecursionUnified,
+                real_proof(ProverLevel::RecursionUnified, artifact),
+            ),
+            "chain_hash/chain_preimage do not match chain_end_params",
+        );
+    }
+
+    #[test]
+    fn rejects_another_app_bin() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        // Extra data past the text section.
+        let other_app_bin = edited_program(dir.path(), |bin, _| bin.extend([1, 0, 0, 0]));
+
+        // A verifier and key for another program reject the proof of this one.
+        assert_rejected(
+            verify(
+                other_app_bin.clone(),
+                ProverLevel::RecursionUnified,
+                genuine_proof(),
+            ),
+            "program_bin_keccak does not match",
+        );
+
+        // A key for another program does not match the program being verified.
+        let other_vk = RealVerifierBuilder::new(&other_app_bin, ProverLevel::RecursionUnified)
+            .build()
+            .and_then(|verifier| verifier.generate_vk(SecurityLevel::default()))
+            .expect("key for the other program");
+        let fixture_vk = RealVerifierBuilder::new(fixture_app_bin(), ProverLevel::RecursionUnified)
+            .build()
+            .and_then(|verifier| verifier.generate_vk(SecurityLevel::default()))
+            .expect("key for the fixture program");
+        let result = on_large_stack(move || {
+            RealVerifierBuilder::new(fixture_app_bin(), ProverLevel::RecursionUnified)
+                .build()?
+                .verify(&genuine_proof(), &other_vk, VerificationRequest::empty())
+        });
+        assert_rejected(result, "app.bin hash does not match verification key");
+
+        // The standalone helper (`cargo airbender verify-proof`) rejects another program
+        // for the proof's key as well.
+        let Proof::Real(proof) = genuine_proof() else {
+            unreachable!("genuine_proof is a real proof");
+        };
+        let result = on_large_stack(move || {
+            verify_real_proof_with_vk(&proof, &fixture_vk, &other_app_bin, None)
+        });
+        assert_rejected(result, "app.bin hash does not match verification key");
+    }
+
+    #[test]
+    fn rejects_another_app_text() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        // Same app.bin, a shorter text section: still another program.
+        let other_app_bin = edited_program(dir.path(), |_, text| text.truncate(text.len() - 4));
+        assert_rejected(
+            verify(
+                other_app_bin.clone(),
+                ProverLevel::RecursionUnified,
+                genuine_proof(),
+            ),
+            "program_text_keccak does not match",
+        );
+
+        let other_vk = RealVerifierBuilder::new(&other_app_bin, ProverLevel::RecursionUnified)
+            .build()
+            .and_then(|verifier| verifier.generate_vk(SecurityLevel::default()))
+            .expect("key for the other program");
+        let result = on_large_stack(move || {
+            RealVerifierBuilder::new(fixture_app_bin(), ProverLevel::RecursionUnified)
+                .build()?
+                .verify(&genuine_proof(), &other_vk, VerificationRequest::empty())
+        });
+        assert_rejected(result, "app.text hash does not match verification key");
+    }
+
+    #[test]
+    fn rejects_a_prover_level_mismatch() {
+        // A verifier and key for base-layer proofs reject the recursion proof.
+        assert_rejected(
+            verify(fixture_app_bin(), ProverLevel::Base, genuine_proof()),
+            "does not match verification key level",
+        );
+        // So they do when the proof envelope claims the base level for the recursion artifact.
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::Base,
+                real_proof(ProverLevel::Base, fixture_artifact(SOUNDNESS_MODE)),
+            ),
+            "does not match verification key level",
+        );
+    }
+
+    #[test]
+    fn rejects_a_proof_from_another_soundness_mode() {
+        // A genuine proof of the same program under the pessimistic-conjecture schedules.
+        assert_rejected(
+            verify(
+                fixture_app_bin(),
+                ProverLevel::RecursionUnified,
+                real_proof(
+                    ProverLevel::RecursionUnified,
+                    fixture_artifact(SoundnessMode::PessimisticConjecture),
+                ),
+            ),
+            "SoundnessModeMismatch",
+        );
+    }
+}

@@ -139,6 +139,8 @@ dependencies = [
  "airbender-core",
  "bincode",
  "field",
+ "full_statement_verifier",
+ "proof_fixtures",
  "prover_pipeline",
  "riscv_common",
  "riscv_transpiler",

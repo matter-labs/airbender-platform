@@ -32,4 +32,6 @@ sysinfo = { workspace = true }
 
 [dev-dependencies]
 bincode = { workspace = true, features = ["alloc", "serde"] }
+full_statement_verifier = { workspace = true }
+proof_fixtures = { workspace = true }
 tempfile = { workspace = true }

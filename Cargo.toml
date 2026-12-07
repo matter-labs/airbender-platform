@@ -100,6 +100,10 @@ riscv_common = { git = "https://github.com/matter-labs/zksync-airbender", rev = 
 riscv_transpiler = { git = "https://github.com/matter-labs/zksync-airbender", rev = "84e2c89d6" }
 prover_pipeline = { git = "https://github.com/matter-labs/zksync-airbender", rev = "84e2c89d6", default-features = false }
 field = { git = "https://github.com/matter-labs/zksync-airbender", rev = "84e2c89d6" }
+# Test-only: upstream's committed genuine proofs (and the recursion-chain helper to
+# tamper them consistently) for the airbender-host verification tests.
+proof_fixtures = { git = "https://github.com/matter-labs/zksync-airbender", rev = "84e2c89d6" }
+full_statement_verifier = { git = "https://github.com/matter-labs/zksync-airbender", rev = "84e2c89d6", default-features = false, features = ["host_utils"] }
 
 # These packages can require too much stack space to compile,
 # which can be increased with `RUST_MIN_STACK=16777216` environment variable.
