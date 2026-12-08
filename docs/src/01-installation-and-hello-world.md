@@ -29,7 +29,7 @@ Or directly from the repository:
 cargo install --git https://github.com/matter-labs/airbender-platform --branch main cargo-airbender --force
 ```
 
-GPU support is enabled by default, so `prove --backend gpu` and `generate-vk` work out of the box. To install without GPU support:
+GPU support is enabled by default, so `prove --backend gpu` and `generate-vk` work out of the box. To install without GPU support (required on macOS, where CUDA is unavailable):
 
 ```sh
 cargo install --path crates/cargo-airbender --no-default-features --force
