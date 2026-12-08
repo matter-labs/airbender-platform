@@ -17,12 +17,12 @@ pub use self::gpu_prover::{GpuProver, GpuProverBuilder, GpuProverConfig};
 
 pub(super) const DEFAULT_RAM_BOUND_BYTES: usize = 1 << 30;
 /// Largest explicit cycle stop the CPU prover accepts through
-/// [`CpuProverBuilder::with_cycles`], about 2^30 cycles.
+/// [`CpuProverBuilder::with_cycles`]: `u32::MAX` cycles.
 ///
 /// It limits only an explicit stop, not how many cycles a proof can cover: a CPU
 /// prover built without `with_cycles`, like the GPU prover, runs the program to its
-/// end with no stop. The prover pipeline caps an explicit stop here because its JIT
-/// encodes the stop as a 32-bit timestamp.
+/// end with no stop. The prover pipeline caps an explicit stop here because it takes
+/// the stop as a `u32`.
 pub const MAX_CYCLES_BOUND: usize = prover_pipeline::MAX_EXECUTION_CYCLES;
 
 /// Host prover interface.

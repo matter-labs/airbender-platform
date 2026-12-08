@@ -89,10 +89,11 @@ impl CpuProverBuilder {
         }
     }
 
-    /// Stops execution after at most `cycles` cycles. The stop must be between 1 and
-    /// [`MAX_CYCLES_BOUND`](crate::MAX_CYCLES_BOUND) (about 2^30); `build` rejects
-    /// anything else. Without it (the default) the prover runs the program to its
-    /// end, with no stop and no such cap.
+    /// Stops execution after at most `cycles` cycles. The program must reach its exit
+    /// point within the stop: `prove` returns an error when execution stops before it.
+    /// The stop must be between 1 and [`MAX_CYCLES_BOUND`](crate::MAX_CYCLES_BOUND)
+    /// (`u32::MAX`); `build` rejects anything else. Without it (the default) the prover
+    /// runs the program to its end, with no stop and no such cap.
     pub fn with_cycles(mut self, cycles: usize) -> Self {
         self.cycles = Some(cycles);
         self
@@ -231,8 +232,8 @@ fn pipeline_config(
     })
 }
 
-/// Checks a `with_cycles` stop against [`MAX_CYCLES_BOUND`]; the pipeline panics
-/// past it.
+/// Checks a `with_cycles` stop against [`MAX_CYCLES_BOUND`], the largest stop the
+/// pipeline's `u32` cycle bound can express.
 fn explicit_cycles_bound(cycles: usize) -> Result<u32> {
     if cycles == 0 {
         return Err(HostError::Prover(
@@ -241,7 +242,7 @@ fn explicit_cycles_bound(cycles: usize) -> Result<u32> {
     }
     if cycles > MAX_CYCLES_BOUND {
         return Err(HostError::Prover(format!(
-            "cycles bound {cycles} exceeds MAX_CYCLES_BOUND ({MAX_CYCLES_BOUND}, about 2^30): \
+            "cycles bound {cycles} exceeds MAX_CYCLES_BOUND ({MAX_CYCLES_BOUND}, u32::MAX): \
              the v3 prover pipeline cannot stop at a later cycle. Omit `with_cycles` to prove \
              the program to its end without a stop"
         )));

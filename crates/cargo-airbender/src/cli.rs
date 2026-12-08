@@ -174,7 +174,7 @@ pub struct ProveArgs {
     pub threads: Option<usize>,
     #[arg(
         long,
-        help = "Stop execution after at most this many cycles (dev and CPU backends; at most about 2^30 on CPU). Omit to run the program to its end"
+        help = "Stop execution after at most this many cycles (dev and CPU backends; at most u32::MAX on CPU, where proving fails if the program has not finished by then). Omit to run the program to its end"
     )]
     pub cycles: Option<usize>,
     #[arg(long)]
