@@ -135,9 +135,9 @@ Verification can optionally enforce expected public outputs (`x10..x17`) in addi
 
 A real verification key (`RealVk`) only pins the program (keccak of `app.bin` / `app.text`) and the proof level: the recursion pipeline recomputes the trusted per-layer parameters from the program and the checked-in recursion verifier binaries at verification time, so real verification always needs the program's `dist/` next to the proof (`cargo airbender verify-proof --app-bin ...`).
 
-### Recursion verifier programs (`FSV_DIR`)
+### Recursion verifier programs
 
-Real proving and verification load the recursion verifier programs (`fsv_*.elf`) at runtime. By default they are read from the `zksync-airbender` checkout the binary was built from (`tools/gkr_verifier/full_statement_verifiers` under `~/.cargo/git/checkouts/`). To run a binary on another machine, for example from a Docker image, ship a copy of that checkout's `full_statement_verifiers/ethproofs_soundcalc/` folder with it and set `FSV_DIR` to the directory that contains the copied `ethproofs_soundcalc/`. This is an interim requirement until the programs are embedded in the binary.
+Real proving and verification run the recursion verifier programs (`fsv_*.elf`) of the pinned `zksync-airbender` revision. They are compiled into `airbender-host` (about 51 MB of every binary built on it), so a binary proves and verifies on any machine, for example from a Docker image, without a `zksync-airbender` checkout. `FSV_DIR` is ignored.
 
 ## Receipt Output
 

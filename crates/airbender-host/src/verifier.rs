@@ -360,9 +360,9 @@ fn resolve_app_bin_path(path: &Path) -> Result<PathBuf> {
 mod tests {
     //! Real verification of upstream's committed genuine proofs: the `proof_fixtures`
     //! chain artifacts of `examples/basic_fibonacci` in the pinned zksync-airbender
-    //! checkout. Verification reads the recursion verifier programs from that checkout
-    //! too (the default `FSV_DIR`). A security-level mismatch has no test: the platform's
-    //! and the pipeline's security levels each have a single variant at this pin.
+    //! checkout, verified with the recursion verifier programs embedded in this crate
+    //! (`prover_pipeline/embedded_fsv`). A security-level mismatch has no test: the
+    //! platform's and the pipeline's security levels each have a single variant at this pin.
 
     use super::*;
     use crate::security::SOUNDNESS_MODE;

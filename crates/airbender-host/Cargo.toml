@@ -20,7 +20,10 @@ airbender-core = { path = "../airbender-core" }
 airbender-codec = { path = "../airbender-codec" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["std"] }
-prover_pipeline = { workspace = true }
+# `embedded_fsv` compiles the recursion verifier programs (full-statement verifiers,
+# ~51 MB) into every binary built on this crate, so real proving and verification
+# need no zksync-airbender checkout at run time.
+prover_pipeline = { workspace = true, features = ["embedded_fsv"] }
 riscv_transpiler = { workspace = true, features = ["flamegraph"] }
 riscv_common = { workspace = true }
 field = { workspace = true }

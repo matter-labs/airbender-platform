@@ -79,20 +79,9 @@ jobs:
             -- \
             --locked
 
-          mkdir -p artifacts/bin artifacts/fibonacci artifacts/fsv
+          mkdir -p artifacts/bin artifacts/fibonacci
           cp target/x86_64-unknown-linux-gnu/release/cargo-airbender artifacts/bin/cargo-airbender
           cp -r examples/fibonacci/guest/dist/app artifacts/fibonacci/app
-
-          # The prover loads the recursion verifier programs (FSVs) from the
-          # zksync-airbender checkout at runtime, or from $FSV_DIR. Ship the
-          # Ethproofs set (the only soundness mode the platform proves in) with
-          # the binary.
-          pipeline_manifest="$(cargo +"$RUST_TOOLCHAIN" metadata --format-version 1 --locked \
-            | grep -o '"manifest_path":"[^"]*/prover_pipeline/Cargo.toml"' \
-            | head -n 1 | cut -d'"' -f4)"
-          fsv_root="$(dirname "$pipeline_manifest")/../tools/gkr_verifier/full_statement_verifiers"
-          cp -r "$fsv_root/ethproofs_soundcalc" artifacts/fsv/
-          ls -l artifacts/fsv/ethproofs_soundcalc
 
       - name: Upload GPU e2e artifacts
         uses: actions/upload-artifact@v4
@@ -160,9 +149,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          # The recursion verifier programs shipped by the build job.
-          export FSV_DIR="$PWD/airbender-gpu-e2e/fsv"
 
           chmod +x airbender-gpu-e2e/bin/cargo-airbender
 
