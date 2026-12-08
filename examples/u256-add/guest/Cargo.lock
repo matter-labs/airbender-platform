@@ -92,7 +92,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 [[package]]
 name = "common_constants"
 version = "0.1.0"
-source = "git+https://github.com/matter-labs/zksync-airbender?rev=84e2c89d6#84e2c89d689876b58e2ef0792c0502b2ff035905"
+source = "git+https://github.com/matter-labs/zksync-airbender?rev=a2d99f00f#a2d99f00f25665f74f7aea1a010a341da75406d2"
 dependencies = [
  "seq-macro",
  "serde",
@@ -233,7 +233,7 @@ dependencies = [
 [[package]]
 name = "riscv_common"
 version = "0.1.0"
-source = "git+https://github.com/matter-labs/zksync-airbender?rev=84e2c89d6#84e2c89d689876b58e2ef0792c0502b2ff035905"
+source = "git+https://github.com/matter-labs/zksync-airbender?rev=a2d99f00f#a2d99f00f25665f74f7aea1a010a341da75406d2"
 dependencies = [
  "common_constants",
  "seq-macro",
