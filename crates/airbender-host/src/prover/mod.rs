@@ -1,6 +1,7 @@
 use crate::error::{HostError, Result};
 use crate::proof::{Proof, RealProof};
 use crate::receipt::Receipt;
+use crate::runner::find_exit_pc;
 use crate::security::SecurityLevel;
 use prover_pipeline::{ProgramSource, ProofArtifact, ProofTarget};
 use std::path::{Path, PathBuf};
@@ -125,11 +126,28 @@ pub(super) fn base_path(app_bin_path: &Path) -> Result<String> {
     }
 }
 
-/// Resolve `app.bin` + the sibling `app.text` into a pipeline program source.
+/// Resolve `app.bin` + the sibling `app.text` into a pipeline program source, checked to
+/// be provable (see [`ensure_unique_exit_point`]).
 pub(super) fn program_source(app_bin_path: &Path) -> Result<ProgramSource> {
     let app_bin_path = resolve_app_bin_path(app_bin_path)?;
     let app_text_path = resolve_text_path(&app_bin_path)?;
-    Ok(ProgramSource::legacy_binaries(app_bin_path, app_text_path))
+    let source = ProgramSource::legacy_binaries(app_bin_path, app_text_path);
+    ensure_unique_exit_point(&source)?;
+    Ok(source)
+}
+
+/// The pipeline derives a program's exit PC from its unique exit sequence and panics in
+/// `ProgramProver::new` when there is none (or more than one), so reject such a program
+/// with an error before a prover is built.
+fn ensure_unique_exit_point(source: &ProgramSource) -> Result<()> {
+    let (bin_words, _) = prover_pipeline::load_program_words(source).map_err(HostError::Prover)?;
+    if find_exit_pc(&bin_words).is_none() {
+        return Err(HostError::Prover(format!(
+            "program {source} has no unique exit point: it must contain the exit sequence \
+             exactly once, as programs built with airbender-sdk do"
+        )));
+    }
+    Ok(())
 }
 
 /// The pipeline only supports one compiled security level; reject anything else
@@ -172,5 +190,47 @@ pub(super) fn real_prove_result(
         final_layer_cycles,
         program_cycles,
         receipt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_source;
+    use riscv_common::EXIT_SEQUENCE;
+    use std::path::{Path, PathBuf};
+
+    const NOP: u32 = 0x0000_0013; // addi x0, x0, 0
+
+    /// Writes `words` as `app.bin` and `app.text` into `dir`.
+    fn write_program(dir: &Path, words: &[u32]) -> PathBuf {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let app_bin = dir.join("app.bin");
+        std::fs::write(&app_bin, &bytes).expect("write app.bin");
+        std::fs::write(dir.join("app.text"), &bytes).expect("write app.text");
+        app_bin
+    }
+
+    #[test]
+    fn program_with_one_exit_sequence_is_accepted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let words: Vec<u32> = [NOP, NOP].iter().chain(EXIT_SEQUENCE).copied().collect();
+        program_source(&write_program(dir.path(), &words)).expect("provable program");
+    }
+
+    #[test]
+    fn program_without_exit_sequence_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let err = program_source(&write_program(dir.path(), &[NOP; 8]))
+            .expect_err("program without an exit point");
+        assert!(err.to_string().contains("no unique exit point"), "{err}");
+    }
+
+    #[test]
+    fn program_with_two_exit_sequences_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let words: Vec<u32> = EXIT_SEQUENCE.iter().chain(EXIT_SEQUENCE).copied().collect();
+        let err = program_source(&write_program(dir.path(), &words))
+            .expect_err("program with two exit points");
+        assert!(err.to_string().contains("no unique exit point"), "{err}");
     }
 }
