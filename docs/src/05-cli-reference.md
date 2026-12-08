@@ -167,7 +167,7 @@ cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin
 | `--security <100>` | Security level recorded in proof artifacts (default and only value: `100`) |
 | `--threads <n>` | Worker threads |
 | `--output <file>` | Output proof file (required) |
-| `--cycles <n>` | Cycle limit (dev and CPU backends) |
+| `--cycles <n>` | Stop execution after at most `n` cycles (dev and CPU backends; at most about 2^30 on CPU). Omit to run the program to its end |
 | `--ram-bound <bytes>` | RAM bound (CPU only) |
 
 **Important:** `verify-proof` only accepts real proofs (CPU/GPU). Dev proofs are rejected with a clear error message.

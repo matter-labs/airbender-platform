@@ -112,6 +112,11 @@ own cycle count at every level; `ProveResult::final_layer_cycles` is the cycle c
 final proven layer (the program itself for `ProverLevel::Base`, the last recursion verifier
 otherwise).
 
+Real provers run the program to its end by default, with no cycle stop. The CPU prover
+accepts an explicit stop through `with_cycles(n)`, where `n` is at most `MAX_CYCLES_BOUND`
+(about 2^30); larger values are rejected at `build()`. That limit applies only to an explicit
+stop: leave `with_cycles` out to prove longer programs.
+
 ## Verification
 
 ```rust

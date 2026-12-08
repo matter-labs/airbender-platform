@@ -28,7 +28,7 @@ pub use program::Program;
 pub use proof::{DevProof, Proof, RealProof};
 pub use prover::{
     CpuProver, CpuProverBuilder, DevProver, DevProverBuilder, ProveResult, Prover, ProverLevel,
-    MAX_PROVING_CYCLES,
+    MAX_CYCLES_BOUND,
 };
 #[cfg(feature = "gpu-prover")]
 pub use prover::{GpuProver, GpuProverBuilder, GpuProverConfig};

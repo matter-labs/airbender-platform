@@ -172,7 +172,10 @@ pub struct ProveArgs {
     pub backend: ProverBackendArg,
     #[arg(short, long)]
     pub threads: Option<usize>,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Stop execution after at most this many cycles (dev and CPU backends; at most about 2^30 on CPU). Omit to run the program to its end"
+    )]
     pub cycles: Option<usize>,
     #[arg(long)]
     pub ram_bound: Option<usize>,
