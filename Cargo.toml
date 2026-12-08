@@ -7,6 +7,7 @@ members = [
     "crates/airbender-guest",
     "crates/airbender-host",
     "crates/airbender-macros",
+    "crates/airbender-oracle",
     "crates/airbender-rt",
     "crates/airbender-sdk",
     "crates/cargo-airbender",
