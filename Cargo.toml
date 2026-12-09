@@ -93,16 +93,17 @@ ark-test-curves = { version = "0.5", default-features = false }
 rand_core = { version = "0.6.4", default-features = false }
 rand_chacha = { version = "0.3", default-features = false }
 
-# Airbender dependencies: the GKR-based prover stack. For now they point at a
-# local checkout of zksync-airbender on branch `av_add_signed_mul_div_in_simulator`
-# (`av_gkr_compiler` + signed mul/div in the interpreter); switch back to
-# `git = ..., branch = ...` once that lands upstream. `prover_pipeline` bundles
-# the CPU program prover, the GPU execution prover (behind its `gpu` feature)
-# and the recursion driver + native verification.
+# Airbender dependencies: the sibling checkout of the GKR-based prover stack.
+# `prover_pipeline` bundles the CPU program prover, the GPU execution prover
+# (behind its `gpu` feature) and the recursion driver + native verification.
 riscv_common = { path = "../zksync-airbender/riscv_common" }
 riscv_transpiler = { path = "../zksync-airbender/riscv_transpiler" }
 prover_pipeline = { path = "../zksync-airbender/prover_pipeline", default-features = false }
 field = { path = "../zksync-airbender/field" }
+# Test-only: upstream's committed genuine proofs (and the recursion-chain helper to
+# tamper them consistently) for the airbender-host verification tests.
+proof_fixtures = { path = "../zksync-airbender/fixtures" }
+full_statement_verifier = { path = "../zksync-airbender/full_statement_verifier", default-features = false, features = ["host_utils"] }
 
 # These packages can require too much stack space to compile,
 # which can be increased with `RUST_MIN_STACK=16777216` environment variable.

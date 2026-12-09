@@ -172,7 +172,10 @@ pub struct ProveArgs {
     pub backend: ProverBackendArg,
     #[arg(short, long)]
     pub threads: Option<usize>,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Stop execution after at most this many cycles (dev and CPU backends; at most u32::MAX on CPU, where proving fails if the program has not finished by then). Omit to run the program to its end"
+    )]
     pub cycles: Option<usize>,
     #[arg(long)]
     pub ram_bound: Option<usize>,
@@ -461,6 +464,8 @@ mod tests {
             "proof.bin",
             "--vk",
             "vk.bin",
+            "--app-bin",
+            "app.bin",
             "--expected-output",
             "42,0,0",
         ]);
@@ -468,6 +473,7 @@ mod tests {
             Commands::VerifyProof(args) => {
                 assert_eq!(args.proof, PathBuf::from("proof.bin"));
                 assert_eq!(args.vk, PathBuf::from("vk.bin"));
+                assert_eq!(args.app_bin, PathBuf::from("app.bin"));
                 assert_eq!(args.expected_output.as_deref(), Some("42,0,0"));
             }
             other => panic!("unexpected command: {other:?}"),
@@ -482,6 +488,8 @@ mod tests {
             "proof.bin",
             "--vk",
             "vk.bin",
+            "--app-bin",
+            "app.bin",
             "--expected-output",
             "1",
             "--expected-output",

@@ -51,6 +51,7 @@ num-traits = { workspace = true }
 # ark-bls12-381 = { path = "../../git_copies/algebra/curves/bls12_381", default-features = false, features = ["curve", "scalar_field"] }
 
 [dev-dependencies]
+# The tests only run programs; without the GPU prover they also build on macOS.
 airbender-host = { path = "../airbender-host", default-features = false }
 ruint = { workspace = true }
 ark-std = { workspace = true, features = ["std"] }

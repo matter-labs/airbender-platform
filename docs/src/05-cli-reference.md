@@ -58,6 +58,8 @@ cargo airbender build -- --features my_extra_feature
 
 `--reproducible` compiles inside a pinned Docker image (`debian:bullseye-slim`, fixed nightly toolchain). Two builds of the same source on any machine produce identical artifacts and SHA-256 hashes. Requires Docker.
 
+The container has no git credentials. For private git dependencies, configure an authenticated HTTPS rewrite on the host (`url.https://<token>@github.com/.insteadOf https://github.com/`) and set `AIRBENDER_PLATFORM_FORWARD_GIT_REWRITES=true` to replay it inside the container. Only `http(s)://` rewrites are replayed, and the token is readable by dependency build scripts and proc macros during the build.
+
 ### Monorepo path dependencies
 
 If your guest has `path = "../../..."` dependencies pointing outside its cargo workspace root, the Docker container won't see them. Pass `--workspace-root` to widen the mount:
@@ -162,22 +164,17 @@ cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin
 |--------|-------------|
 | `--backend <dev\|cpu\|gpu>` | Prover backend (default: `dev`) |
 | `--level <base\|recursion-unrolled\|recursion-unified>` | Prover level (default: `recursion-unified`) |
-| `--security <80\|100>` | Security level recorded in proof artifacts (default: `100`) |
+| `--security <100>` | Security level recorded in proof artifacts (default and only value: `100`) |
 | `--threads <n>` | Worker threads |
 | `--output <file>` | Output proof file (required) |
-| `--cycles <n>` | Cycle limit (dev and CPU backends) |
+| `--cycles <n>` | Stop execution after at most `n` cycles (dev and CPU backends; at most `u32::MAX` on CPU, where proving fails if the program has not finished by then). Omit to run the program to its end |
 | `--ram-bound <bytes>` | RAM bound (CPU only) |
 
 **Important:** `verify-proof` only accepts real proofs (CPU/GPU). Dev proofs are rejected with a clear error message.
 
 The `cpu` backend is for debugging circuits. It can only prove the base layer and is slow. Use `gpu` for real end-to-end proving.
 
-For legacy 80-bit real proofs, pass the same security level when proving and generating verification keys:
-
-```sh
-cargo airbender prove ./dist/app/app.bin --input ./input.hex --output proof.bin --backend gpu --security 80
-cargo airbender generate-vk ./dist/app/app.bin --output vk.bin --security 80
-```
+Proof files are bincode; a real proof stores its proof artifact inside as JSON text. Real proof files from earlier versions do not decode.
 
 ---
 
@@ -193,29 +190,30 @@ cargo airbender generate-vk ./dist/app/app.bin --output vk.bin
 |--------|-------------|
 | `--output <file>` | Output path (default: `vk.bin`) |
 | `--level <base\|recursion-unrolled\|recursion-unified>` | VK level |
-| `--security <80\|100>` | Security level for verification keys (default: `100`) |
+| `--security <100>` | Security level for verification keys (default and only value: `100`) |
 
 ---
 
 ## `verify-proof`
 
-Verifies a real proof against a verification key.
+Verifies a real proof against a verification key and the program it was made for.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--vk <file>` | Verification key file (required) |
+| `--app-bin <file>` | The program's `app.bin`; its `app.text` sibling is resolved automatically (required) |
 | `--expected-output <words>` | Expected public output (comma-separated, decimal or `0x` hex) |
 
 When `--expected-output` is omitted, only proof/VK validity is checked (with a warning). Fewer than 8 words are zero-padded.
 The proof and VK files carry their security level, so no `--security` flag is needed for verification.
 
 ```sh
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 42
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin --expected-output 0x2a
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 42
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin --expected-output 0x2a
 ```
 
 ---

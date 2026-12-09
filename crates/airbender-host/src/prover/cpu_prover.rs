@@ -15,10 +15,10 @@
 
 use super::{
     ensure_supported_security, program_source, real_prove_result, ProveResult, Prover, ProverLevel,
-    DEFAULT_CPU_CYCLE_BOUND, DEFAULT_RAM_BOUND_BYTES,
+    DEFAULT_RAM_BOUND_BYTES, MAX_CYCLES_BOUND,
 };
 use crate::error::{HostError, Result};
-use crate::security::SecurityLevel;
+use crate::security::{SecurityLevel, SOUNDNESS_MODE};
 use prover_pipeline::{ProgramProver, ProgramProverConfig, ProverBackend, RamSize};
 use riscv_transpiler::common_constants::rom::ROM_BYTE_SIZE;
 use std::path::{Path, PathBuf};
@@ -89,7 +89,11 @@ impl CpuProverBuilder {
         }
     }
 
-    /// Upper bound on the cycles a single proof may replay (default `1 << 31`).
+    /// Stops execution after at most `cycles` cycles. The program must reach its exit
+    /// point within the stop: `prove` returns an error when execution stops before it.
+    /// The stop must be between 1 and [`MAX_CYCLES_BOUND`](crate::MAX_CYCLES_BOUND)
+    /// (`u32::MAX`); `build` rejects anything else. Without it (the default) the prover
+    /// runs the program to its end, with no stop and no such cap.
     pub fn with_cycles(mut self, cycles: usize) -> Self {
         self.cycles = Some(cycles);
         self
@@ -159,44 +163,8 @@ impl CpuProver {
         check_system_ram()?;
         ensure_supported_security(security)?;
 
-        if matches!(worker_threads, Some(0)) {
-            return Err(HostError::Prover(
-                "worker thread count must be greater than zero".to_string(),
-            ));
-        }
-
-        let cycles_bound = cycles.unwrap_or(DEFAULT_CPU_CYCLE_BOUND);
-        if cycles_bound == 0 {
-            return Err(HostError::Prover(
-                "cycles bound must be greater than zero".to_string(),
-            ));
-        }
-
-        let ram_bound = ram_bound.unwrap_or(DEFAULT_RAM_BOUND_BYTES);
-        if ram_bound < ROM_BYTE_SIZE {
-            return Err(HostError::Prover(format!(
-                "ram bound must be at least {} bytes",
-                ROM_BYTE_SIZE
-            )));
-        }
-
+        let config = pipeline_config(level, worker_threads, cycles, ram_bound)?;
         let source = program_source(app_bin_path)?;
-        let config = ProgramProverConfig {
-            target: level.as_proof_target(),
-            backend: ProverBackend::Cpu,
-            cycles_bound: Some(
-                u32::try_from(cycles_bound)
-                    .map_err(|_| HostError::Prover("cycles bound must fit into u32".to_string()))?,
-            ),
-            ram_size: match ram_bound {
-                b if b <= 32 << 20 => RamSize::Mib32,
-                b if b <= 128 << 20 => RamSize::Mib128,
-                b if b <= 1 << 30 => RamSize::Gib1,
-                _ => RamSize::Gib4,
-            },
-            worker_threads,
-            replay_threads: None,
-        };
         let prover = ProgramProver::new(source, config).map_err(HostError::Prover)?;
 
         Ok(Self {
@@ -219,5 +187,100 @@ impl Prover for CpuProver {
             .prove_words(batch_id, input_words.to_vec())
             .map_err(HostError::Prover)?;
         Ok(real_prove_result(artifact, self.security, self.level))
+    }
+}
+
+/// The pipeline configuration for a CPU prover built from the given builder options.
+fn pipeline_config(
+    level: ProverLevel,
+    worker_threads: Option<usize>,
+    cycles: Option<usize>,
+    ram_bound: Option<usize>,
+) -> Result<ProgramProverConfig> {
+    if matches!(worker_threads, Some(0)) {
+        return Err(HostError::Prover(
+            "worker thread count must be greater than zero".to_string(),
+        ));
+    }
+
+    // Without `with_cycles` there is no stop, as on the GPU prover: the program runs
+    // to its end.
+    let cycles_bound = cycles.map(explicit_cycles_bound).transpose()?;
+
+    let ram_bound = ram_bound.unwrap_or(DEFAULT_RAM_BOUND_BYTES);
+    if ram_bound < ROM_BYTE_SIZE {
+        return Err(HostError::Prover(format!(
+            "ram bound must be at least {} bytes",
+            ROM_BYTE_SIZE
+        )));
+    }
+
+    Ok(ProgramProverConfig {
+        soundness_mode: SOUNDNESS_MODE,
+        target: level.as_proof_target(),
+        backend: ProverBackend::Cpu,
+        cycles_bound,
+        ram_size: match ram_bound {
+            b if b <= 32 << 20 => RamSize::Mib32,
+            b if b <= 128 << 20 => RamSize::Mib128,
+            b if b <= 1 << 30 => RamSize::Gib1,
+            _ => RamSize::Gib4,
+        },
+        worker_threads,
+        replay_threads: None,
+        ..ProgramProverConfig::default()
+    })
+}
+
+/// Checks a `with_cycles` stop against [`MAX_CYCLES_BOUND`], the largest stop the
+/// pipeline's `u32` cycle bound can express.
+fn explicit_cycles_bound(cycles: usize) -> Result<u32> {
+    if cycles == 0 {
+        return Err(HostError::Prover(
+            "cycles bound must be greater than zero".to_string(),
+        ));
+    }
+    if cycles > MAX_CYCLES_BOUND {
+        return Err(HostError::Prover(format!(
+            "cycles bound {cycles} exceeds MAX_CYCLES_BOUND ({MAX_CYCLES_BOUND}, u32::MAX): \
+             the v3 prover pipeline cannot stop at a later cycle. Omit `with_cycles` to prove \
+             the program to its end without a stop"
+        )));
+    }
+    u32::try_from(cycles)
+        .map_err(|_| HostError::Prover("cycles bound must fit into u32".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pipeline_config, ProverLevel, MAX_CYCLES_BOUND};
+
+    fn cycles_bound(cycles: Option<usize>) -> crate::Result<Option<u32>> {
+        pipeline_config(ProverLevel::Base, None, cycles, None).map(|config| config.cycles_bound)
+    }
+
+    #[test]
+    fn default_config_has_no_cycle_stop() {
+        assert_eq!(cycles_bound(None).expect("default config"), None);
+    }
+
+    #[test]
+    fn explicit_cycle_stop_is_passed_up_to_the_limit() {
+        assert_eq!(
+            cycles_bound(Some(MAX_CYCLES_BOUND)).expect("stop at the limit"),
+            Some(MAX_CYCLES_BOUND as u32)
+        );
+        assert_eq!(cycles_bound(Some(1)).expect("stop at one cycle"), Some(1));
+    }
+
+    #[test]
+    fn explicit_cycle_stop_past_the_limit_is_rejected() {
+        let err = cycles_bound(Some(MAX_CYCLES_BOUND + 1)).expect_err("stop past the limit");
+        assert!(err.to_string().contains("with_cycles"), "{err}");
+    }
+
+    #[test]
+    fn zero_cycle_stop_is_rejected() {
+        assert!(cycles_bound(Some(0)).is_err());
     }
 }

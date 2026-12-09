@@ -1,5 +1,6 @@
 use super::{resolve_cycles, ExecutionResult, FlamegraphConfig, Runner};
 use crate::error::{HostError, Result};
+use crate::machine::RamSize;
 use crate::machine::{MachineProfile, TranspilerDecoderConfig};
 use crate::receipt::Receipt;
 use field::baby_bear::base::BabyBearField;
@@ -11,7 +12,7 @@ use riscv_transpiler::cycle::CycleMarkerHooks;
 use riscv_transpiler::ir::DecodingOptions;
 use riscv_transpiler::jit::JitRunnerRam;
 #[cfg(target_arch = "x86_64")]
-use riscv_transpiler::jit::{DefaultContextImpl, JittedCode};
+use riscv_transpiler::jit::{DefaultContextImpl, JittedCode, MopField};
 use riscv_transpiler::vm::{
     DelegationsCounters, FlamegraphConfig as VmFlamegraphConfig, NonDeterminismCSRSource,
     RamWithRomRegion, SimpleTape, State, VmFlamegraphProfiler, VM,
@@ -45,6 +46,12 @@ impl TranspilerRunnerBuilder {
             use_jit: false,
             ram_bound: DEFAULT_RAM_BOUND_BYTES,
         }
+    }
+
+    /// Size of the RAM image the machine runs with. Defaults to 1 GiB.
+    pub fn with_ram_size(mut self, ram_size: RamSize) -> Self {
+        self.ram_bound = ram_size.to_jit().ram_size();
+        self
     }
 
     pub fn with_cycles(mut self, cycles: usize) -> Self {
@@ -229,6 +236,7 @@ impl TranspilerRunner {
             non_determinism_source,
             &bin_words,
             cycles_bound,
+            MopField::BabyBear,
             jit_ram_config(self.ram_bound),
         );
         let cycles_executed = ((state.timestamp - INITIAL_TIMESTAMP) / TIMESTAMP_STEP) as usize;
@@ -352,7 +360,7 @@ fn jit_ram_config(ram_bound: usize) -> JitRunnerRam {
     ];
     CONFIGS
         .into_iter()
-        .find(|config| (*config as u64 as usize) >= ram_bound)
+        .find(|config| config.ram_size() >= ram_bound)
         .unwrap_or(JitRunnerRam::Full)
 }
 
@@ -499,7 +507,15 @@ mod tests {
             .with_jit()
             .build()
             .expect("build runner");
-        let execution = runner.run(&[]).expect("run program");
+        // The v3 JIT needs more stack than a test thread's 2 MiB default; upstream runs its
+        // own tests with RUST_MIN_STACK set to 1 GiB.
+        let execution = std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn(move || runner.run(&[]))
+            .expect("spawn JIT thread")
+            .join()
+            .expect("JIT thread panicked")
+            .expect("run program");
 
         assert_eq!(execution.receipt.registers[1], 1);
         assert!(execution.cycle_markers.is_none());

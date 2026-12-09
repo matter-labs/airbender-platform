@@ -23,11 +23,12 @@ pub use airbender_core::guest::Commit;
 pub use cycle_marker::{CycleMarker, Mark};
 pub use error::{HostError, Result};
 pub use inputs::Inputs;
-pub use machine::MachineProfile;
+pub use machine::{MachineProfile, RamSize};
 pub use program::Program;
 pub use proof::{DevProof, Proof, RealProof};
 pub use prover::{
     CpuProver, CpuProverBuilder, DevProver, DevProverBuilder, ProveResult, Prover, ProverLevel,
+    MAX_CYCLES_BOUND,
 };
 #[cfg(feature = "gpu-prover")]
 pub use prover::{GpuProver, GpuProverBuilder, GpuProverConfig};
@@ -51,8 +52,8 @@ pub use vk::{compute_real_vk, verify_proof, RealVk};
 /// direct Airbender crates at the same time.
 pub mod raw {
     pub use prover_pipeline::{
-        verify_artifact, ProgramSource, ProofArtifact, ProofCounts, ProofTarget, ProofTimingsMs,
-        ProverBackend,
+        verify_artifact_in_mode, ProgramSource, ProofArtifact, ProofCounts, ProofTarget,
+        ProofTimingsMs, ProverBackend, SoundnessMode,
     };
     pub use riscv_transpiler::abstractions::non_determinism::QuasiUARTSource;
     pub use riscv_transpiler::ir::{

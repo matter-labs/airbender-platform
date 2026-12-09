@@ -56,7 +56,32 @@ pub struct DevProof {
 pub struct RealProof {
     security: SecurityLevel,
     level: ProverLevel,
+    #[serde(with = "artifact_as_json")]
     inner: ProofArtifact,
+}
+
+/// Serializes the proof artifact as JSON text. Its serde layout omits absent fields
+/// (`skip_serializing_if`), which only a self-describing format reads back, while
+/// proof files are bincode.
+mod artifact_as_json {
+    use prover_pipeline::ProofArtifact;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        artifact: &ProofArtifact,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let json =
+            serde_json::to_string(artifact).map_err(<S::Error as serde::ser::Error>::custom)?;
+        serializer.serialize_str(&json)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<ProofArtifact, D::Error> {
+        let json = String::deserialize(deserializer)?;
+        serde_json::from_str(&json).map_err(<D::Error as serde::de::Error>::custom)
+    }
 }
 
 impl RealProof {
@@ -99,9 +124,8 @@ impl RealProof {
     pub(crate) fn debug_info(&self) -> String {
         let counts = &self.inner.proof_counts;
         format!(
-            "level={:?}, backend={:?}, cycles={}, layers={}, riscv_proofs={}, inits_and_teardowns_proofs={}, delegation_proofs={}, total_ms={}",
+            "level={:?}, cycles={}, layers={}, riscv_proofs={}, inits_and_teardowns_proofs={}, delegation_proofs={}, total_ms={}",
             self.level,
-            self.inner.backend,
             self.inner.cycles,
             self.inner.chain_end_params.len(),
             counts.riscv_proof_count,
@@ -123,4 +147,47 @@ pub(crate) fn hash_input_words(input_words: &[u32]) -> [u8; 32] {
         hasher.update(word.to_le_bytes());
     }
     hasher.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Proof, RealProof};
+    use crate::prover::ProverLevel;
+    use crate::security::SecurityLevel;
+    use prover_pipeline::ProofArtifact;
+
+    /// A schema-5 RecursionUnified artifact without `l1`, trimmed from an upstream
+    /// fixture: the real top-level fields, an empty proof and no setups.
+    const MINIMAL_ARTIFACT: &str = include_str!("../testdata/minimal_unified_artifact.json");
+
+    #[test]
+    fn real_proof_round_trips_through_bincode() {
+        let artifact: ProofArtifact =
+            serde_json::from_str(MINIMAL_ARTIFACT).expect("parse fixture artifact");
+        assert!(artifact.l1.is_none());
+        let proof = Proof::Real(RealProof::new(
+            SecurityLevel::Bits100,
+            ProverLevel::RecursionUnified,
+            artifact,
+        ));
+
+        // Encoded and decoded the way cargo-airbender writes and reads proof files.
+        let config = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(&proof, config).expect("encode proof");
+        let (decoded, read): (Proof, usize) =
+            bincode::serde::decode_from_slice(&bytes, config).expect("decode proof");
+        assert_eq!(read, bytes.len());
+
+        let Proof::Real(decoded) = decoded else {
+            panic!("expected a real proof");
+        };
+        assert_eq!(decoded.security(), SecurityLevel::Bits100);
+        assert_eq!(decoded.level(), ProverLevel::RecursionUnified);
+        let expected: serde_json::Value =
+            serde_json::from_str(MINIMAL_ARTIFACT).expect("parse fixture");
+        assert_eq!(
+            serde_json::to_value(decoded.inner()).expect("artifact to JSON"),
+            expected
+        );
+    }
 }

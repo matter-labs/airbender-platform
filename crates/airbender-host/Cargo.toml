@@ -19,8 +19,12 @@ gpu-prover = ["prover_pipeline/gpu"]
 airbender-core = { path = "../airbender-core" }
 airbender-codec = { path = "../airbender-codec" }
 serde = { workspace = true, features = ["derive"] }
-prover_pipeline = { workspace = true }
-riscv_transpiler = { workspace = true, features = ["jit", "flamegraph"] }
+serde_json = { workspace = true, features = ["std"] }
+# `embedded_fsv` compiles the recursion verifier programs (full-statement verifiers,
+# ~51 MB) into every binary built on this crate, so real proving and verification
+# need no zksync-airbender checkout at run time.
+prover_pipeline = { workspace = true, features = ["embedded_fsv"] }
+riscv_transpiler = { workspace = true, features = ["flamegraph"] }
 riscv_common = { workspace = true }
 field = { workspace = true }
 sha3 = { workspace = true }
@@ -29,5 +33,12 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 sysinfo = { workspace = true }
 
+# The JIT runner exists on x86-64 only; riscv_transpiler rejects its `jit` feature elsewhere.
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+riscv_transpiler = { workspace = true, features = ["jit"] }
+
 [dev-dependencies]
+bincode = { workspace = true, features = ["alloc", "serde"] }
+full_statement_verifier = { workspace = true }
+proof_fixtures = { workspace = true }
 tempfile = { workspace = true }

@@ -132,7 +132,8 @@ pub fn run(args: ProveArgs) -> Result<()> {
     ui::field("backend", backend_name(args.backend));
     ui::field("level", proof_level(args.backend, args.level));
     ui::field("security", security);
-    ui::field("cycles", prove_result.cycles);
+    ui::field("program_cycles", prove_result.program_cycles);
+    ui::field("final_layer_cycles", prove_result.final_layer_cycles);
     ui::field("output", args.output.display());
 
     Ok(())
