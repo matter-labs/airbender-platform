@@ -367,6 +367,7 @@ mod tests {
     use super::*;
     use crate::security::SOUNDNESS_MODE;
     use full_statement_verifier::host_utils::FsvRecursionChain;
+    use full_statement_verifier::recursion_chain::VerifiedProof;
     use prover_pipeline::{ProofArtifact, SoundnessMode};
 
     /// The genuine `RecursionUnified` proof of the fixture program, proved in `mode`.
@@ -458,10 +459,9 @@ mod tests {
             .expect("chain has a base layer");
         let mut chain = FsvRecursionChain::begin(base);
         for end_params in layers {
-            chain.extend(end_params);
+            chain.advance(VerifiedProof::UnifiedWithDelegation, end_params);
         }
-        artifact.chain_hash = chain.hash();
-        artifact.chain_preimage = chain.preimage();
+        artifact.chain = chain;
         assert_rejected(
             verify(
                 fixture_app_bin(),
@@ -488,14 +488,16 @@ mod tests {
     #[test]
     fn rejects_an_inconsistent_recursion_chain() {
         let mut artifact = fixture_artifact(SOUNDNESS_MODE);
-        artifact.chain_hash[0] ^= 1;
+        let mut base = artifact.chain_end_params[0];
+        base[0] ^= 1;
+        artifact.chain = FsvRecursionChain::begin(&base);
         assert_rejected(
             verify(
                 fixture_app_bin(),
                 ProverLevel::RecursionUnified,
                 real_proof(ProverLevel::RecursionUnified, artifact),
             ),
-            "chain_hash/chain_preimage do not match chain_end_params",
+            "artifact chain does not match chain_end_params",
         );
 
         let mut artifact = fixture_artifact(SOUNDNESS_MODE);
@@ -507,7 +509,7 @@ mod tests {
                 ProverLevel::RecursionUnified,
                 real_proof(ProverLevel::RecursionUnified, artifact),
             ),
-            "chain_hash/chain_preimage do not match chain_end_params",
+            "artifact chain does not match chain_end_params",
         );
     }
 

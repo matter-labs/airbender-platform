@@ -156,7 +156,7 @@ mod tests {
     use crate::security::SecurityLevel;
     use prover_pipeline::ProofArtifact;
 
-    /// A schema-5 RecursionUnified artifact without `l1`, trimmed from an upstream
+    /// A schema-6 RecursionUnified artifact without `l1`, trimmed from an upstream
     /// fixture: the real top-level fields, an empty proof and no setups.
     const MINIMAL_ARTIFACT: &str = include_str!("../testdata/minimal_unified_artifact.json");
 

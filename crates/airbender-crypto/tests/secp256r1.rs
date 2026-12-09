@@ -36,10 +36,7 @@ fn get_input(msg: [u8; 100]) -> ([u8; 32], [u8; 32], [u8; 32], [u8; 32], [u8; 32
     let digest = {
         let mut hasher = Keccak256::new();
         hasher.update(msg);
-        let res = hasher.finalize();
-        let mut hash_bytes = [0u8; 32];
-        hash_bytes.copy_from_slice(&res);
-        hash_bytes
+        hasher.finalize().into_array()
     };
 
     let signing_key = SigningKey::random(&mut OsRng);
@@ -170,10 +167,7 @@ fn bad_message() {
                 let bad_digest = {
                     let mut hasher = Keccak256::new();
                     hasher.update(bad_msg);
-                    let res = hasher.finalize();
-                    let mut hash_bytes = [0u8; 32];
-                    hash_bytes.copy_from_slice(&res);
-                    hash_bytes
+                    hasher.finalize().into_array()
                 };
 
                 let (_digest, r, s, x, y) = get_input(msg);
@@ -192,10 +186,7 @@ fn bad_signature() {
             let digest = {
                 let mut hasher = Keccak256::new();
                 hasher.update(msg);
-                let res = hasher.finalize();
-                let mut hash_bytes = [0u8; 32];
-                hash_bytes.copy_from_slice(&res);
-                hash_bytes
+                hasher.finalize().into_array()
             };
 
             let signing_key = SigningKey::random(&mut OsRng);
@@ -223,10 +214,7 @@ fn bad_signing_key() {
             let digest = {
                 let mut hasher = Keccak256::new();
                 hasher.update(msg);
-                let res = hasher.finalize();
-                let mut hash_bytes = [0u8; 32];
-                hash_bytes.copy_from_slice(&res);
-                hash_bytes
+                hasher.finalize().into_array()
             };
 
             let signing_key = SigningKey::random(&mut OsRng);
