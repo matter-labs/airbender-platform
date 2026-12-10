@@ -3,8 +3,13 @@ name = "airbender-ecrecover-hooks-host"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["gpu-prover"]
+# GPU proving needs CUDA; build with `--no-default-features` where it is unavailable (macOS).
+gpu-prover = ["airbender-host/gpu-prover"]
+
 [dependencies]
-airbender-host = { path = "../../../crates/airbender-host" }
+airbender-host = { path = "../../../crates/airbender-host", default-features = false }
 airbender-crypto = { path = "../../../crates/airbender-crypto" }
 hex = "0.4"
 
