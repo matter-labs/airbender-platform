@@ -18,6 +18,12 @@ From the corresponding host directory:
 cargo run --release
 ```
 
+The hosts enable the GPU prover by default, and it needs CUDA. On macOS, where CUDA is unavailable, build and run them without it:
+
+```sh
+cargo run --release --no-default-features
+```
+
 See each example's own README for usage details and available options.
 
 ## Examples

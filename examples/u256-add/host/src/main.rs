@@ -40,7 +40,7 @@ fn main() -> Result<()> {
     let proof_valid = prove_result.receipt.output[0] == 1;
     println!(
         "Proof generated: cycles={}, valid={}",
-        prove_result.cycles, proof_valid
+        prove_result.program_cycles, proof_valid
     );
 
     let verifier = program.dev_verifier().build()?;
