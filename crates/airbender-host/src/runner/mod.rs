@@ -42,7 +42,7 @@ pub struct ExecutionResult {
 ///
 /// Returns `None` when the image contains no (or more than one) exit sequence.
 pub fn find_exit_pc(bin_words: &[u32]) -> Option<u32> {
-    let sequence = riscv_common::EXIT_SEQUENCE;
+    let sequence = riscv_common::EXIT_TAIL_SEQUENCE;
     let mut found = None;
     for (start, window) in bin_words.windows(sequence.len()).enumerate() {
         if window == sequence {

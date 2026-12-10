@@ -196,7 +196,7 @@ pub(super) fn real_prove_result(
 #[cfg(test)]
 mod tests {
     use super::program_source;
-    use riscv_common::EXIT_SEQUENCE;
+    use riscv_common::EXIT_TAIL_SEQUENCE;
     use std::path::{Path, PathBuf};
 
     const NOP: u32 = 0x0000_0013; // addi x0, x0, 0
@@ -213,7 +213,11 @@ mod tests {
     #[test]
     fn program_with_one_exit_sequence_is_accepted() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let words: Vec<u32> = [NOP, NOP].iter().chain(EXIT_SEQUENCE).copied().collect();
+        let words: Vec<u32> = [NOP, NOP]
+            .iter()
+            .chain(EXIT_TAIL_SEQUENCE)
+            .copied()
+            .collect();
         program_source(&write_program(dir.path(), &words)).expect("provable program");
     }
 
@@ -228,7 +232,11 @@ mod tests {
     #[test]
     fn program_with_two_exit_sequences_is_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let words: Vec<u32> = EXIT_SEQUENCE.iter().chain(EXIT_SEQUENCE).copied().collect();
+        let words: Vec<u32> = EXIT_TAIL_SEQUENCE
+            .iter()
+            .chain(EXIT_TAIL_SEQUENCE)
+            .copied()
+            .collect();
         let err = program_source(&write_program(dir.path(), &words))
             .expect_err("program with two exit points");
         assert!(err.to_string().contains("no unique exit point"), "{err}");
