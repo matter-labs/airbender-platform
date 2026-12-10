@@ -28,6 +28,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Hosts that run guest code natively (e.g. fuzzers) build airbender-crypto with
+      # `proving`; nothing else in the workspace compiles that configuration.
+      - name: Host build of airbender-crypto with proving
+        run: cargo check -p airbender-crypto --features proving --lib --locked
 
   docs-check:
     if: github.event_name == 'pull_request'
@@ -74,6 +78,11 @@ jobs:
         run: cargo build --workspace
       - name: Test
         run: cargo nextest run --workspace
+      # `Test` covers airbender-crypto with default features only. On a native host,
+      # `single_round_with_control` (part of `proving`) adds the fused blake2s path
+      # hasher's host fallback, which hosts running guest code natively (e.g. fuzzers) use.
+      - name: Host tests of airbender-crypto with single_round_with_control
+        run: cargo nextest run -p airbender-crypto --features single_round_with_control --lib --locked -E 'test(/^blake2s::/)'
 
   cli-integration:
     runs-on: matterlabs-ci-runner-high-performance

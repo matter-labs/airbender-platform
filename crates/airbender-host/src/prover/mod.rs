@@ -1,7 +1,9 @@
 use crate::error::{HostError, Result};
-use crate::proof::Proof;
+use crate::proof::{Proof, RealProof};
 use crate::receipt::Receipt;
-use execution_utils::unrolled::UnrolledProgramProof;
+use crate::runner::find_exit_pc;
+use crate::security::SecurityLevel;
+use prover_pipeline::{ProgramSource, ProofArtifact, ProofTarget};
 use std::path::{Path, PathBuf};
 
 mod cpu_prover;
@@ -15,7 +17,14 @@ pub use self::dev_prover::{DevProver, DevProverBuilder};
 pub use self::gpu_prover::{GpuProver, GpuProverBuilder, GpuProverConfig};
 
 pub(super) const DEFAULT_RAM_BOUND_BYTES: usize = 1 << 30;
-pub(super) const DEFAULT_CPU_CYCLE_BOUND: usize = u32::MAX as usize;
+/// Largest explicit cycle stop the CPU prover accepts through
+/// [`CpuProverBuilder::with_cycles`]: `u32::MAX` cycles.
+///
+/// It limits only an explicit stop, not how many cycles a proof can cover: a CPU
+/// prover built without `with_cycles`, like the GPU prover, runs the program to its
+/// end with no stop. The prover pipeline caps an explicit stop here because it takes
+/// the stop as a `u32`.
+pub const MAX_CYCLES_BOUND: usize = prover_pipeline::MAX_EXECUTION_CYCLES;
 
 /// Host prover interface.
 pub trait Prover {
@@ -32,16 +41,24 @@ pub enum ProverLevel {
 }
 
 impl ProverLevel {
-    #[cfg(feature = "gpu-prover")]
-    pub fn as_unrolled_level(self) -> execution_utils::unrolled_gpu::UnrolledProverLevel {
+    pub(crate) fn as_proof_target(self) -> ProofTarget {
         match self {
-            ProverLevel::Base => execution_utils::unrolled_gpu::UnrolledProverLevel::Base,
-            ProverLevel::RecursionUnrolled => {
-                execution_utils::unrolled_gpu::UnrolledProverLevel::RecursionUnrolled
-            }
-            ProverLevel::RecursionUnified => {
-                execution_utils::unrolled_gpu::UnrolledProverLevel::RecursionUnified
-            }
+            ProverLevel::Base => ProofTarget::Base,
+            ProverLevel::RecursionUnrolled => ProofTarget::RecursionUnrolled,
+            ProverLevel::RecursionUnified => ProofTarget::RecursionUnified,
+        }
+    }
+
+    /// The platform level of a proof artifact. The compression and L1 targets are not
+    /// platform levels yet.
+    pub(crate) fn from_proof_target(target: ProofTarget) -> Result<Self> {
+        match target {
+            ProofTarget::Base => Ok(ProverLevel::Base),
+            ProofTarget::RecursionUnrolled => Ok(ProverLevel::RecursionUnrolled),
+            ProofTarget::RecursionUnified => Ok(ProverLevel::RecursionUnified),
+            ProofTarget::Compression | ProofTarget::L1 => Err(HostError::Verification(format!(
+                "proof target {target:?} is not supported by airbender-host"
+            ))),
         }
     }
 }
@@ -50,7 +67,13 @@ impl ProverLevel {
 #[derive(Clone, Debug)]
 pub struct ProveResult {
     pub proof: Proof,
-    pub cycles: u64,
+    /// Cycles executed by the final proven layer. For [`ProverLevel::Base`]
+    /// this is the program's own cycle count; for recursion levels it is the
+    /// cycle count of the last recursion verifier run. For the program's own
+    /// cycle count at any level, use [`program_cycles`](Self::program_cycles).
+    pub final_layer_cycles: u64,
+    /// Cycles the program itself executed (the base layer), at every level.
+    pub program_cycles: u64,
     pub receipt: Receipt,
 }
 
@@ -103,19 +126,46 @@ pub(super) fn base_path(app_bin_path: &Path) -> Result<String> {
     }
 }
 
-pub(super) fn resolve_worker_threads(worker_threads: Option<usize>) -> usize {
-    worker_threads
-        .or_else(|| {
-            std::thread::available_parallelism()
-                .ok()
-                .map(|count| count.get())
-        })
-        .unwrap_or(1)
+/// Resolve `app.bin` + the sibling `app.text` into a pipeline program source, checked to
+/// be provable (see [`ensure_unique_exit_point`]).
+pub(super) fn program_source(app_bin_path: &Path) -> Result<ProgramSource> {
+    let app_bin_path = resolve_app_bin_path(app_bin_path)?;
+    let app_text_path = resolve_text_path(&app_bin_path)?;
+    let source = ProgramSource::legacy_binaries(app_bin_path, app_text_path);
+    ensure_unique_exit_point(&source)?;
+    Ok(source)
 }
 
-pub(super) fn receipt_from_real_proof(proof: &UnrolledProgramProof) -> Receipt {
+/// The pipeline derives a program's exit PC from its unique exit sequence and panics in
+/// `ProgramProver::new` when there is none (or more than one), so reject such a program
+/// with an error before a prover is built.
+fn ensure_unique_exit_point(source: &ProgramSource) -> Result<()> {
+    let (bin_words, _) = prover_pipeline::load_program_words(source).map_err(HostError::Prover)?;
+    if find_exit_pc(&bin_words).is_none() {
+        return Err(HostError::Prover(format!(
+            "program {source} has no unique exit point: it must contain the exit sequence \
+             exactly once, as programs built with airbender-sdk do"
+        )));
+    }
+    Ok(())
+}
+
+/// The pipeline only supports one compiled security level; reject anything else
+/// up front so the mismatch is not discovered after a long proving run.
+pub(super) fn ensure_supported_security(security: SecurityLevel) -> Result<()> {
+    if security.to_pipeline() != prover_pipeline::COMPILED_SECURITY_LEVEL {
+        return Err(HostError::Prover(format!(
+            "security level {security} bits is not supported by the compiled prover ({:?})",
+            prover_pipeline::COMPILED_SECURITY_LEVEL
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn receipt_from_artifact(artifact: &ProofArtifact) -> Receipt {
     let mut registers = [0u32; 32];
-    for (idx, reg) in proof
+    for (idx, reg) in artifact
+        .proof
         .register_final_values
         .iter()
         .take(registers.len())
@@ -124,4 +174,63 @@ pub(super) fn receipt_from_real_proof(proof: &UnrolledProgramProof) -> Receipt {
         registers[idx] = reg.value;
     }
     Receipt::from_registers(registers)
+}
+
+pub(super) fn real_prove_result(
+    artifact: ProofArtifact,
+    security: SecurityLevel,
+    level: ProverLevel,
+) -> ProveResult {
+    let receipt = receipt_from_artifact(&artifact);
+    let final_layer_cycles = artifact.cycles;
+    let program_cycles = artifact.program_cycles;
+    let proof = Proof::Real(RealProof::new(security, level, artifact));
+    ProveResult {
+        proof,
+        final_layer_cycles,
+        program_cycles,
+        receipt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_source;
+    use riscv_common::EXIT_SEQUENCE;
+    use std::path::{Path, PathBuf};
+
+    const NOP: u32 = 0x0000_0013; // addi x0, x0, 0
+
+    /// Writes `words` as `app.bin` and `app.text` into `dir`.
+    fn write_program(dir: &Path, words: &[u32]) -> PathBuf {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let app_bin = dir.join("app.bin");
+        std::fs::write(&app_bin, &bytes).expect("write app.bin");
+        std::fs::write(dir.join("app.text"), &bytes).expect("write app.text");
+        app_bin
+    }
+
+    #[test]
+    fn program_with_one_exit_sequence_is_accepted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let words: Vec<u32> = [NOP, NOP].iter().chain(EXIT_SEQUENCE).copied().collect();
+        program_source(&write_program(dir.path(), &words)).expect("provable program");
+    }
+
+    #[test]
+    fn program_without_exit_sequence_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let err = program_source(&write_program(dir.path(), &[NOP; 8]))
+            .expect_err("program without an exit point");
+        assert!(err.to_string().contains("no unique exit point"), "{err}");
+    }
+
+    #[test]
+    fn program_with_two_exit_sequences_is_rejected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let words: Vec<u32> = EXIT_SEQUENCE.iter().chain(EXIT_SEQUENCE).copied().collect();
+        let err = program_source(&write_program(dir.path(), &words))
+            .expect_err("program with two exit points");
+        assert!(err.to_string().contains("no unique exit point"), "{err}");
+    }
 }
