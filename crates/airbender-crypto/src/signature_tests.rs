@@ -1,7 +1,6 @@
 #[cfg(feature = "secp256k1-static-context")]
 #[test]
 fn signature_endpoints_match_reference() {
-    use crate::{k256, p256};
     use k256::ecdsa::signature::hazmat::{PrehashSigner, PrehashVerifier};
     for n in 1..=3u8 {
         let digest = [n.wrapping_mul(19); 32];

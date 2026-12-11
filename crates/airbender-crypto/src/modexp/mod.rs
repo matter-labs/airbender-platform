@@ -121,7 +121,8 @@ pub fn strip_leading_zeroes(bytes: &[u8]) -> &[u8] {
 }
 
 /// Request of the modexp advice query: the querier sends its address. The oracle answers with the
-/// quotient and remainder lengths in `u32` words, then their words, little-endian.
+/// quotient and remainder lengths, followed by their little-endian payloads. The RV64 STF
+/// encodes each count in 64-bit limbs. The legacy responder counts 32-bit words.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ModExpAdviceParamsGeneric<W> {

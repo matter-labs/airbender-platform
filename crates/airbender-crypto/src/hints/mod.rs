@@ -4,7 +4,7 @@
 //! A query is two oracle words: the query ID, then the address of a request struct of the querier.
 //! The answer is raw `u32` words in the representation of the querier's target (see
 //! [`HintTarget`]), with no framing. Field hints and the wide quotient have no length prefix; the
-//! ModExp reduction answers with two length words (quotient and remainder, in `u32` words), which
+//! ModExp reduction answers with two length words (quotient and remainder, in the transport’s word units), which
 //! are not field limbs, then their words.
 //!
 //! The readers take two words at once wherever they make a 64-bit limb or fill limb memory
@@ -41,6 +41,8 @@ pub use self::fields::{
 };
 // The oracle side (`oracle_common`), kept here for the callers of the hints
 pub use self::oracle::{HintError, NoHints};
+#[cfg(any(feature = "hinted_operations", test))]
+pub use self::pairing::{bls12_381_kzg_miller_loop, bn254_miller_loop_normalized};
 #[cfg(any(feature = "hinted_operations", test))]
 pub use self::pairing::{
     bls12_381_kzg_residue_witness, bls12_381_pairing_residue_witness, bn254_g2_pairing_slopes,
@@ -112,12 +114,16 @@ mod tests {
             (FieldHintOp::Secp256k1RecoveryWitness, 14),
             (FieldHintOp::Bls12381PairingResidueWitness, 15),
             (FieldHintOp::Bn254G1MulWitness, 16),
+            (FieldHintOp::Bls12381KzgLoopAccumulators, 17),
+            (FieldHintOp::Bls12381KzgLoopQuotient, 18),
+            (FieldHintOp::Bn254LoopAccumulators, 19),
+            (FieldHintOp::Bn254LoopQuotient, 20),
         ];
         for (op, number) in ops {
             assert_eq!(op as u32, number, "{op:?}");
             assert_eq!(FieldHintOp::parse_u32(number), Some(op));
         }
-        assert_eq!(FieldHintOp::parse_u32(17), None);
+        assert_eq!(FieldHintOp::parse_u32(21), None);
     }
 
     #[test]

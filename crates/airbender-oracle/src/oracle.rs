@@ -50,6 +50,17 @@ pub trait MemoryOracle: Sized {
         Ok(u64::from(low) | u64::from(high) << 32)
     }
 
+    #[inline(always)]
+    fn read_flag(&mut self) -> Result<bool, Self::Error> {
+        Ok(self.read_word()? != 0)
+    }
+
+    #[inline(always)]
+    fn read_modexp_lengths(&mut self) -> Result<(usize, usize), Self::Error> {
+        let lengths = self.read_u64()?;
+        Ok((lengths as u32 as usize, (lengths >> 32) as usize))
+    }
+
     /// Writes the next `num_words` response words to `dst`, in order. This is the memcpy-like
     /// primitive: "write the next `u32` to the next aligned address", repeated.
     ///
@@ -87,6 +98,16 @@ impl<O: MemoryOracle> MemoryOracle for &mut O {
     #[inline(always)]
     fn read_u64(&mut self) -> Result<u64, Self::Error> {
         (**self).read_u64()
+    }
+
+    #[inline(always)]
+    fn read_flag(&mut self) -> Result<bool, Self::Error> {
+        (**self).read_flag()
+    }
+
+    #[inline(always)]
+    fn read_modexp_lengths(&mut self) -> Result<(usize, usize), Self::Error> {
+        (**self).read_modexp_lengths()
     }
 
     #[inline(always)]

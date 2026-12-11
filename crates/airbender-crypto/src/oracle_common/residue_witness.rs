@@ -1,8 +1,9 @@
 //! Pairing checks without the final exponentiation: the "residue witness" of
 //!
 //! - A. Novakovic, L. Eagen, "On Proving Pairings", IACR ePrint 2024/640,
-//!   <https://eprint.iacr.org/2024/640> (Section 3: the check, Section 4: the BN254 instance,
-//!   Algorithm 4: the cube root with `3^n | p^k - 1`),
+//!   <https://eprint.iacr.org/2024/640> (Sections 4.1 and 4.2: the check, Section 4.3: the
+//!   BN254 instance, Algorithm 4: the cube root with `3^n | p^k - 1`, Section 7.1: the scaling
+//!   factor taken from a subfield),
 //! - gnark's in-circuit implementation of it for BN254 and BLS12-381
 //!   (`std/algebra/emulated/sw_bn254/{pairing,hints}.go` and `sw_bls12381/{pairing,hints}.go`,
 //!   <https://github.com/Consensys/gnark>), which this module follows, including the BLS12-381
@@ -737,13 +738,18 @@ pub mod bn254 {
     /// inversion `l s d^p d^(p^3) = d^(p^2)`. Sound for any `d` in `Fp12^*` and `s` in `Fp6^*`
     /// (see the module documentation); `s` is in `Fp6` by construction.
     pub fn check(l: &Fq12, d: &Fq12, s: &Fq6) -> bool {
-        let mut left = *l * Fq12::new(*s, Fq6::zero());
+        use crate::extension_tower::{fp12_mul_assign, fp6_mul_assign};
+        // the tower's products (with lazy reduction where the build has it); `l s` is two
+        // `Fp6` products, as `s` has no `w` part
+        let mut left = *l;
+        fp6_mul_assign(&mut left.c0, s);
+        fp6_mul_assign(&mut left.c1, s);
         let mut t = *d;
         t.frobenius_map_in_place(1);
-        left *= &t;
+        fp12_mul_assign(&mut left, &t);
         let mut t = *d;
         t.frobenius_map_in_place(3);
-        left *= &t;
+        fp12_mul_assign(&mut left, &t);
         let mut right = *d;
         right.frobenius_map_in_place(2);
         left == right
@@ -1261,9 +1267,15 @@ pub mod bls12_381 {
     /// it changes `f` by `f^(p^6 - 1)`, an `r`-th residue, which does not change whether `f`
     /// is one.
     pub fn check(l: &Fq12, d: &Fq12, s: &Fq6) -> bool {
+        use crate::extension_tower::{fp12_mul_assign, fp6_mul_assign};
+        // as for bn254: the tower's products, and `l s` as two `Fp6` products
+        let mut left = *l;
+        fp6_mul_assign(&mut left.c0, s);
+        fp6_mul_assign(&mut left.c1, s);
         let mut t = *d;
         t.frobenius_map_in_place(1);
-        (*l * Fq12::new(*s, Fq6::zero()) * t).is_one()
+        fp12_mul_assign(&mut left, &t);
+        left.is_one()
     }
 }
 

@@ -8,7 +8,7 @@ use common::call;
 #[test]
 fn secp256k1_verify_and_recover() {
     use crypto::hints::{record_hints, Secp256k1HooksWithOracle};
-    use crypto::k256::ecdsa::SigningKey;
+    use crypto::secp256k1::k256::ecdsa::SigningKey;
     let key = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
     let msg = Bytes { data: [0xff; 32] };
     let (sig, id) = key.sign_prehash_recoverable(&msg.data).unwrap();
@@ -65,7 +65,7 @@ fn secp256k1_verify_and_recover() {
 #[test]
 fn p256_valid_false_and_malformed() {
     unsafe {
-        use crypto::p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
+        use p256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey};
         let key = SigningKey::from_bytes(&[11u8; 32].into()).unwrap();
         let mut msg = Bytes { data: [13; 32] };
         let sig: Signature = key.sign_prehash(&msg.data).unwrap();

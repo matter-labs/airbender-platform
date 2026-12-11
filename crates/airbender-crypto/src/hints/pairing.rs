@@ -71,6 +71,86 @@ pub fn bn254_pairing_residue_witness<O: MemoryOracle>(
     claim
 }
 
+/// The Miller loop of the KZG point evaluation: the value of
+/// `Bls12_381::multi_miller_loop_shared(initial, ..)` over the pairs of `g1` with the generator
+/// of `G2` and with its multiple by the secret of the setup (the prepared constants of
+/// `crate::bls12_381::consts`). It is computed; with `randomized_field_arithmetic` it is
+/// checked against the accumulators of the prover instead
+/// (`crate::randomized_field_arithmetic`), for a loop started at a residue witness and for one
+/// started at one alike.
+#[cfg(any(feature = "hinted_operations", test))]
+pub fn bls12_381_kzg_miller_loop<O: MemoryOracle>(
+    oracle: &mut O,
+    initial: Option<&crate::bls12_381::Fq12>,
+    g1: &[crate::bls12_381::G1Affine; 2],
+) -> crate::bls12_381::Fq12 {
+    #[cfg(feature = "randomized_field_arithmetic")]
+    {
+        crate::randomized_field_arithmetic::bls12_381::kzg_miller_loop(oracle, initial, g1)
+    }
+    #[cfg(not(feature = "randomized_field_arithmetic"))]
+    {
+        use crate::bls12_381::consts::{PREPARED_G2_BY_TAU, PREPARED_G2_GENERATOR};
+        let _ = oracle;
+        crate::bls12_381::curves::Bls12_381::multi_miller_loop_shared(
+            initial,
+            g1.iter().zip([&PREPARED_G2_GENERATOR, &PREPARED_G2_BY_TAU]),
+        )
+    }
+}
+
+/// The Miller loop of a bn254 pairing check: the value of
+/// `Bn254::multi_miller_loop_normalized(initial, ..)` over `pairs` (at least one), where
+/// `evaluations[i]` is the evaluation point of the `G1` point of `pairs[i]` and `prepared[i]`
+/// the lines of its `G2` point; no point is the point at infinity. It is computed; with
+/// `randomized_field_arithmetic` it is checked against the accumulators of the prover instead
+/// (`crate::randomized_field_arithmetic`), a few pairs at a time: the loop is multiplicative
+/// in the pairs, so the product of the loops of the chunks, the first one started at the
+/// witness, is the loop of all the pairs started there.
+#[cfg(any(feature = "hinted_operations", test))]
+pub fn bn254_miller_loop_normalized<O: MemoryOracle>(
+    oracle: &mut O,
+    initial: Option<(&crate::bn254::Fq12, &crate::bn254::Fq12)>,
+    pairs: &[(crate::bn254::G1Affine, crate::bn254::G2Affine)],
+    evaluations: &[crate::bn254::curves::G1Evaluation],
+    prepared: &[crate::bn254::curves::G2PreparedNoAlloc],
+) -> crate::bn254::Fq12 {
+    assert!(!pairs.is_empty() && evaluations.len() == pairs.len() && prepared.len() == pairs.len());
+    #[cfg(feature = "randomized_field_arithmetic")]
+    {
+        use crate::randomized_field_arithmetic::bn254::{miller_loop_normalized, MAX_PAIRS};
+        let end = pairs.len().min(MAX_PAIRS);
+        let mut f = miller_loop_normalized(
+            oracle,
+            initial,
+            &pairs[..end],
+            &evaluations[..end],
+            &prepared[..end],
+        );
+        let mut start = end;
+        while start < pairs.len() {
+            let end = pairs.len().min(start + MAX_PAIRS);
+            f *= miller_loop_normalized(
+                oracle,
+                None,
+                &pairs[start..end],
+                &evaluations[start..end],
+                &prepared[start..end],
+            );
+            start = end;
+        }
+        f
+    }
+    #[cfg(not(feature = "randomized_field_arithmetic"))]
+    {
+        let _ = oracle;
+        crate::bn254::curves::Bn254::multi_miller_loop_normalized(
+            initial,
+            evaluations.iter().zip(prepared.iter()),
+        )
+    }
+}
+
 /// The hinted slopes of the affine `G2` chains of one point (`crate::bn254::curves::g2_affine`),
 /// received as the chains consume them: a flag and the membership-test slopes, then a flag and the
 /// line slopes. A cleared flag marks an exceptional chain, whose words are skipped. Each slope is
@@ -85,7 +165,7 @@ pub struct G2SlopeHints<'a, O: MemoryOracle> {
 
 /// Oracle words of one `Fq2` hint
 #[cfg(any(feature = "hinted_operations", test))]
-const FQ2_HINT_WORDS: usize = 2 * 2 * 4;
+const FQ2_HINT_WORDS: usize = 2 * 4;
 
 /// Oracle words of the whole answer: two flags and the slopes
 #[cfg(any(feature = "hinted_operations", test))]
@@ -144,19 +224,20 @@ impl<'a, O: MemoryOracle> G2SlopeHints<'a, O> {
             .expect("the chains are within the answer");
     }
 
-    fn skip(&mut self, words: usize) {
-        self.consume(words);
-        // two at a time: one advice word on the packed transport
-        for _ in 0..words / 2 {
+    fn skip(&mut self, limbs: usize) {
+        self.consume(limbs);
+        for _ in 0..limbs {
             self.oracle
                 .read_u64()
-                .expect("the hint response has the words of the chain");
+                .expect("the hint contains the skipped field limb");
         }
-        if words % 2 == 1 {
-            self.oracle
-                .read_word()
-                .expect("the hint response has the words of the chain");
-        }
+    }
+
+    fn skip_flag(&mut self) {
+        self.oracle
+            .read_flag()
+            .expect("the hint contains the skipped chain flag");
+        self.consume(1);
     }
 }
 
@@ -165,6 +246,18 @@ impl<O: MemoryOracle> Drop for G2SlopeHints<'_, O> {
     fn drop(&mut self) {
         if unwinding() {
             return;
+        }
+        // Keep flags separate even when the caller abandons both chains.
+        const LINE_WORDS: usize =
+            1 + crate::bn254::curves::g2_affine::LINE_DIVISIONS * FQ2_HINT_WORDS;
+        if self.remaining_words == G2_HINT_WORDS {
+            self.skip_flag();
+        }
+        if self.remaining_words > LINE_WORDS {
+            self.skip(self.remaining_words - LINE_WORDS);
+        }
+        if self.remaining_words == LINE_WORDS {
+            self.skip_flag();
         }
         self.skip(self.remaining_words);
         self.oracle
@@ -515,7 +608,15 @@ mod tests {
                 // nothing of the answer of this process is left unread
                 assert_eq!(recorder.finish_query(), Ok(()));
             });
-            assert_eq!(tape.len(), G2_HINT_WORDS, "{way:?}");
+            assert_eq!(tape.len(), 2 * (G2_HINT_WORDS - 2) + 2, "{way:?}");
+            let (_, packed) =
+                crate::hints::record_hints_packed(|recorder| take_slopes(recorder, &q, way));
+            assert_eq!(packed.len(), G2_HINT_WORDS, "{way:?}");
+            assert_eq!(packed[0], 1);
+            assert_eq!(
+                packed[1 + g2_affine::SUBGROUP_DIVISIONS * FQ2_HINT_WORDS],
+                1
+            );
             // the guest reads the whole answer off the tape, and no more
             let mut guest = TapeOracle::new(tape.into_iter().chain([NEXT_ANSWER]));
             take_slopes(&mut guest, &q, way);

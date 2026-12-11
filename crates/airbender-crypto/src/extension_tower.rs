@@ -38,6 +38,36 @@ pub(crate) trait CopyAssign: Copy {
     {
         *self -= rhs;
     }
+
+    /// `self += rhs`: the field's own `+=`, or with `cfg(binbender_carry_ops)` the carry chain
+    /// of `lazy_fp` on the limbs of a base field element (arkworks' sum is a chain of
+    /// double-width additions and a limb-wise compare there)
+    #[inline(always)]
+    fn add_assign_inline(&mut self, rhs: &Self)
+    where
+        Self: for<'a> core::ops::AddAssign<&'a Self>,
+    {
+        *self += rhs;
+    }
+
+    /// `self = 2 self`, as [`add_assign_inline`](Self::add_assign_inline)
+    #[inline(always)]
+    fn double_in_place_inline(&mut self)
+    where
+        Self: AdditiveGroup,
+    {
+        self.double_in_place();
+    }
+
+    /// `self = -self`, as [`add_assign_inline`](Self::add_assign_inline)
+    #[inline(always)]
+    fn neg_in_place_inline(&mut self)
+    where
+        Self: AdditiveGroup,
+    {
+        self.neg_in_place();
+    }
+
     /// Initializes the memory at `dst` with a copy of `src`
     /// # Safety
     /// `dst` must be valid for writes of `Self` and aligned for it
@@ -124,6 +154,24 @@ impl<T: ark_ff::MontConfig<N>, const N: usize> CopyAssign
         crate::lazy_fp::towers::fp_sub_assign(self, rhs);
     }
 
+    #[cfg(binbender_carry_ops)]
+    #[inline(always)]
+    fn add_assign_inline(&mut self, rhs: &Self) {
+        crate::lazy_fp::towers::fp_add_assign(self, rhs);
+    }
+
+    #[cfg(binbender_carry_ops)]
+    #[inline(always)]
+    fn double_in_place_inline(&mut self) {
+        crate::lazy_fp::towers::fp_double_in_place(self);
+    }
+
+    #[cfg(binbender_carry_ops)]
+    #[inline(always)]
+    fn neg_in_place_inline(&mut self) {
+        crate::lazy_fp::towers::fp_neg_in_place(self);
+    }
+
     #[inline(always)]
     unsafe fn init_copy(dst: *mut Self, src: &Self) {
         dst.write(*src);
@@ -161,6 +209,26 @@ impl<P: NonresidueMinusOne> CopyAssign for Fp2<P> {
     #[inline(always)]
     fn mul_assign_inline(&mut self, rhs: &Self) {
         fp2_mul_assign(self, rhs);
+    }
+
+    #[inline(always)]
+    fn sub_assign_inline(&mut self, rhs: &Self) {
+        fp2_sub_assign(self, rhs);
+    }
+
+    #[inline(always)]
+    fn add_assign_inline(&mut self, rhs: &Self) {
+        fp2_add_assign(self, rhs);
+    }
+
+    #[inline(always)]
+    fn double_in_place_inline(&mut self) {
+        fp2_double_in_place(self);
+    }
+
+    #[inline(always)]
+    fn neg_in_place_inline(&mut self) {
+        fp2_neg_in_place(self);
     }
 
     #[inline(always)]
@@ -262,16 +330,16 @@ impl MulByXi for crate::bn254::fields::Fq6Config {
     fn mul_by_xi_in_place(a: &mut Fp2<Self::Fp2Config>) {
         fp_tmp!(c0 = &a.c0);
         fp_tmp!(c1 = &a.c1);
-        a.c0.double_in_place();
-        a.c0.double_in_place();
-        a.c0.double_in_place();
-        a.c0 += &*c0;
-        a.c0 -= &*c1;
-        a.c1.double_in_place();
-        a.c1.double_in_place();
-        a.c1.double_in_place();
-        a.c1 += &*c1;
-        a.c1 += &*c0;
+        a.c0.double_in_place_inline();
+        a.c0.double_in_place_inline();
+        a.c0.double_in_place_inline();
+        a.c0.add_assign_inline(&*c0);
+        a.c0.sub_assign_inline(&*c1);
+        a.c1.double_in_place_inline();
+        a.c1.double_in_place_inline();
+        a.c1.double_in_place_inline();
+        a.c1.add_assign_inline(&*c1);
+        a.c1.add_assign_inline(&*c0);
     }
 }
 
@@ -305,8 +373,9 @@ impl MulByXi for crate::bls12_381::fields::Fq6Config {
     #[inline(always)]
     fn mul_by_xi_in_place(a: &mut Fp2<Self::Fp2Config>) {
         fp_tmp!(c0 = &a.c0);
-        a.c0 -= &a.c1;
-        a.c1 += &*c0;
+        fp_tmp!(c1 = &a.c1);
+        a.c0.sub_assign_inline(&*c1);
+        a.c1.add_assign_inline(&*c0);
     }
 }
 
@@ -428,9 +497,9 @@ pub(crate) fn fp2_assign<P: NonresidueMinusOne>(dst: &mut Fp2<P>, src: &Fp2<P>) 
 }
 
 #[inline(always)]
-pub(crate) fn fp2_add_assign<P: Fp2Config>(a: &mut Fp2<P>, b: &Fp2<P>) {
-    a.c0 += &b.c0;
-    a.c1 += &b.c1;
+pub(crate) fn fp2_add_assign<P: Fp2Config<Fp: CopyAssign>>(a: &mut Fp2<P>, b: &Fp2<P>) {
+    a.c0.add_assign_inline(&b.c0);
+    a.c1.add_assign_inline(&b.c1);
 }
 
 #[inline(always)]
@@ -440,15 +509,15 @@ pub(crate) fn fp2_sub_assign<P: NonresidueMinusOne>(a: &mut Fp2<P>, b: &Fp2<P>) 
 }
 
 #[inline(always)]
-pub(crate) fn fp2_double_in_place<P: Fp2Config>(a: &mut Fp2<P>) {
-    a.c0.double_in_place();
-    a.c1.double_in_place();
+pub(crate) fn fp2_double_in_place<P: Fp2Config<Fp: CopyAssign>>(a: &mut Fp2<P>) {
+    a.c0.double_in_place_inline();
+    a.c1.double_in_place_inline();
 }
 
 #[inline(always)]
-pub(crate) fn fp2_neg_in_place<P: Fp2Config>(a: &mut Fp2<P>) {
-    a.c0.neg_in_place();
-    a.c1.neg_in_place();
+pub(crate) fn fp2_neg_in_place<P: Fp2Config<Fp: CopyAssign>>(a: &mut Fp2<P>) {
+    a.c0.neg_in_place_inline();
+    a.c1.neg_in_place_inline();
 }
 
 #[inline(always)]
@@ -513,7 +582,10 @@ where
 }
 
 #[inline(always)]
-pub(crate) fn fp6_add_assign<P: Fp6Config>(a: &mut Fp6<P>, b: &Fp6<P>) {
+pub(crate) fn fp6_add_assign<P: Fp6Config>(a: &mut Fp6<P>, b: &Fp6<P>)
+where
+    P::Fp2Config: NonresidueMinusOne,
+{
     fp2_add_assign(&mut a.c0, &b.c0);
     fp2_add_assign(&mut a.c1, &b.c1);
     fp2_add_assign(&mut a.c2, &b.c2);
@@ -530,14 +602,20 @@ where
 }
 
 #[inline(always)]
-pub(crate) fn fp6_double_in_place<P: Fp6Config>(a: &mut Fp6<P>) {
+pub(crate) fn fp6_double_in_place<P: Fp6Config>(a: &mut Fp6<P>)
+where
+    P::Fp2Config: NonresidueMinusOne,
+{
     fp2_double_in_place(&mut a.c0);
     fp2_double_in_place(&mut a.c1);
     fp2_double_in_place(&mut a.c2);
 }
 
 #[inline(always)]
-pub(crate) fn fp6_neg_in_place<P: Fp6Config>(a: &mut Fp6<P>) {
+pub(crate) fn fp6_neg_in_place<P: Fp6Config>(a: &mut Fp6<P>)
+where
+    P::Fp2Config: NonresidueMinusOne,
+{
     fp2_neg_in_place(&mut a.c0);
     fp2_neg_in_place(&mut a.c1);
     fp2_neg_in_place(&mut a.c2);
@@ -868,7 +946,10 @@ pub(crate) fn fp12_mul_by_014<P: Fp12Config>(
 
 /// Conjugation, the inverse in the cyclotomic subgroup
 #[inline(always)]
-pub(crate) fn fp12_cyclotomic_inverse_in_place<P: Fp12Config>(a: &mut Fp12<P>) {
+pub(crate) fn fp12_cyclotomic_inverse_in_place<P: Fp12Config>(a: &mut Fp12<P>)
+where
+    <P::Fp6Config as Fp6Config>::Fp2Config: NonresidueMinusOne,
+{
     fp6_neg_in_place(&mut a.c1);
 }
 

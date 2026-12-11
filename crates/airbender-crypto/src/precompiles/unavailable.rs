@@ -56,7 +56,27 @@ pub(super) fn bls12_381_kzg_residue_witness<O: MemoryOracle>(
     super::hints_unavailable()
 }
 
+/// `hints::bls12_381_kzg_miller_loop`
+pub(super) fn bls12_381_kzg_miller_loop<O: MemoryOracle>(
+    _oracle: &mut O,
+    _initial: Option<&crate::bls12_381::Fq12>,
+    _g1: &[crate::bls12_381::G1Affine; 2],
+) -> crate::bls12_381::Fq12 {
+    super::hints_unavailable()
+}
+
 // The hints of the pairing checks and the MSMs
+
+/// `hints::bn254_miller_loop_normalized`
+pub(super) fn bn254_miller_loop_normalized<O: MemoryOracle>(
+    _oracle: &mut O,
+    _initial: Option<(&crate::bn254::Fq12, &crate::bn254::Fq12)>,
+    _pairs: &[(crate::bn254::G1Affine, crate::bn254::G2Affine)],
+    _evaluations: &[crate::bn254::curves::G1Evaluation],
+    _prepared: &[crate::bn254::curves::G2PreparedNoAlloc],
+) -> crate::bn254::Fq12 {
+    super::hints_unavailable()
+}
 
 /// `hints::Bls12381Fq2Divider`
 pub(super) type Bls12381Fq2Divider = Unavailable;

@@ -1,11 +1,3 @@
-use crate::k256::{
-    elliptic_curve::{
-        bigint::{CheckedAdd, U256},
-        Curve, FieldBytesEncoding,
-    },
-    Secp256k1,
-};
-
 use core::{cfg_select, mem::MaybeUninit};
 
 use super::{
@@ -16,11 +8,118 @@ use super::{
     Secp256k1Err,
 };
 
+// The recovery has two interfaces. The one from bytes (`recover_from_bytes` and the functions
+// named after it) takes the digest, `r` and `s` as big-endian integers and names no type of
+// `k256`; the one from the types of `k256` (`recover` and the functions named after it) is kept
+// for the callers that hold them. Both end in `recover_from_scalars`.
+
+/// The bit of a recovery id that tells the parity of the `y` of the signature's point
+pub const RECOVERY_ID_Y_IS_ODD: u8 = 1;
+/// The bit of a recovery id that tells that the `x` of the signature's point is `r + order`
+pub const RECOVERY_ID_X_IS_REDUCED: u8 = 2;
+
+/// The order of the group, big-endian
+const ORDER_BYTES: [u8; 32] = [
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+    0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
+];
+
+/// The public key of the signature `(r, s)` of `digest`, all three big-endian integers, with
+/// the recovery id of SEC 1: bit 0 ([`RECOVERY_ID_Y_IS_ODD`]) is the parity of the `y` of the
+/// signature's point, bit 1 ([`RECOVERY_ID_X_IS_REDUCED`]) tells that its `x` is `r + order`.
+/// `r` and `s` must be in `[1, order - 1]` and the id in `[0, 3]`; the digest is reduced
+/// modulo the order. The key is read with [`Affine::write_coordinates`].
+#[cfg(feature = "secp256k1-static-context")]
+pub fn recover_from_bytes(
+    digest: &[u8; 32],
+    r: &[u8; 32],
+    s: &[u8; 32],
+    recovery_id: u8,
+) -> Result<Affine, Secp256k1Err> {
+    use super::context::ECRECOVER_CONTEXT;
+
+    recover_from_bytes_with_context(digest, r, s, recovery_id, &ECRECOVER_CONTEXT)
+}
+
+/// [`recover_from_bytes`] on the caller's multiplication context
+pub fn recover_from_bytes_with_context(
+    digest: &[u8; 32],
+    r: &[u8; 32],
+    s: &[u8; 32],
+    recovery_id: u8,
+    context: &ECMultContext,
+) -> Result<Affine, Secp256k1Err> {
+    recover_from_bytes_with_context_and_hooks(
+        digest,
+        r,
+        s,
+        recovery_id,
+        context,
+        &mut super::hooks::DefaultSecp256k1Hooks,
+    )
+}
+
+/// [`recover_from_bytes`] on the caller's multiplication context and hooks
+pub fn recover_from_bytes_with_context_and_hooks<H: super::hooks::Secp256k1Hooks>(
+    digest: &[u8; 32],
+    r: &[u8; 32],
+    s: &[u8; 32],
+    recovery_id: u8,
+    context: &ECMultContext,
+    hooks: &mut H,
+) -> Result<Affine, Secp256k1Err> {
+    if recovery_id > (RECOVERY_ID_Y_IS_ODD | RECOVERY_ID_X_IS_REDUCED) {
+        return Err(Secp256k1Err::InvalidParams);
+    }
+    let sigr = Scalar::from_be_bytes_checked(r).ok_or(Secp256k1Err::InvalidParams)?;
+    let sigs = Scalar::from_be_bytes_checked(s).ok_or(Secp256k1Err::InvalidParams)?;
+    if sigr.is_zero() || sigs.is_zero() {
+        return Err(Secp256k1Err::InvalidParams);
+    }
+    let message = Scalar::from_be_bytes_reduced(digest);
+
+    recover_from_scalars(
+        sigr,
+        sigs,
+        message,
+        r,
+        recovery_id & RECOVERY_ID_Y_IS_ODD != 0,
+        recovery_id & RECOVERY_ID_X_IS_REDUCED != 0,
+        context,
+        hooks,
+    )
+}
+
+/// The recovery as the `ecrecover` of Ethereum takes it, from big-endian bytes: `r` and `s` must
+/// be in `[1, order - 1]`, the digest is reduced modulo the order, and the point of the
+/// signature is the one with the coordinate `x = r` (not `r + order`) and the `y` of the
+/// given parity. It is [`recover_from_bytes`] of the recovery id `y_is_odd as u8`, on the
+/// caller's hooks.
+#[cfg(feature = "secp256k1-static-context")]
+pub fn recover_from_bytes_with_hooks<H: super::hooks::Secp256k1Hooks>(
+    digest: &[u8; 32],
+    r: &[u8; 32],
+    s: &[u8; 32],
+    y_is_odd: bool,
+    hooks: &mut H,
+) -> Result<Affine, Secp256k1Err> {
+    use super::context::ECRECOVER_CONTEXT;
+
+    recover_from_bytes_with_context_and_hooks(
+        digest,
+        r,
+        s,
+        u8::from(y_is_odd),
+        &ECRECOVER_CONTEXT,
+        hooks,
+    )
+}
+
 #[cfg(feature = "secp256k1-static-context")]
 pub fn recover(
-    message: &crate::k256::Scalar,
-    signature: &crate::k256::ecdsa::Signature,
-    recovery_id: &crate::k256::ecdsa::RecoveryId,
+    message: &k256::Scalar,
+    signature: &k256::ecdsa::Signature,
+    recovery_id: &k256::ecdsa::RecoveryId,
 ) -> Result<Affine, Secp256k1Err> {
     use super::context::ECRECOVER_CONTEXT;
 
@@ -28,9 +127,9 @@ pub fn recover(
 }
 
 pub fn recover_with_context(
-    message: &crate::k256::Scalar,
-    signature: &crate::k256::ecdsa::Signature,
-    recovery_id: &crate::k256::ecdsa::RecoveryId,
+    message: &k256::Scalar,
+    signature: &k256::ecdsa::Signature,
+    recovery_id: &k256::ecdsa::RecoveryId,
     context: &ECMultContext,
 ) -> Result<Affine, Secp256k1Err> {
     recover_with_context_and_hooks(
@@ -44,9 +143,9 @@ pub fn recover_with_context(
 
 #[cfg(feature = "secp256k1-static-context")]
 pub fn recover_with_hooks<H: super::hooks::Secp256k1Hooks>(
-    message: &crate::k256::Scalar,
-    signature: &crate::k256::ecdsa::Signature,
-    recovery_id: &crate::k256::ecdsa::RecoveryId,
+    message: &k256::Scalar,
+    signature: &k256::ecdsa::Signature,
+    recovery_id: &k256::ecdsa::RecoveryId,
     hooks: &mut H,
 ) -> Result<Affine, Secp256k1Err> {
     use super::context::ECRECOVER_CONTEXT;
@@ -55,65 +154,69 @@ pub fn recover_with_hooks<H: super::hooks::Secp256k1Hooks>(
 }
 
 pub fn recover_with_context_and_hooks<H: super::hooks::Secp256k1Hooks>(
-    message: &crate::k256::Scalar,
-    signature: &crate::k256::ecdsa::Signature,
-    recovery_id: &crate::k256::ecdsa::RecoveryId,
+    message: &k256::Scalar,
+    signature: &k256::ecdsa::Signature,
+    recovery_id: &k256::ecdsa::RecoveryId,
     context: &ECMultContext,
     hooks: &mut H,
 ) -> Result<Affine, Secp256k1Err> {
+    // the signature's scalars are in `[1, order - 1]` by the type
     let (sigr, sigs) = Scalar::from_signature(signature);
     let message = Scalar::from_k256_scalar(*message);
 
-    // We go through bytes because it's mod GROUP_ORDER and later we need mod BASE FIELD
-    let mut brx = sigr.to_repr();
+    recover_from_scalars(
+        sigr,
+        sigs,
+        message,
+        &sigr.to_be_bytes(),
+        recovery_id.is_y_odd(),
+        recovery_id.is_x_reduced(),
+        context,
+        hooks,
+    )
+}
 
-    if recovery_id.is_x_reduced() {
-        match <U256 as FieldBytesEncoding<Secp256k1>>::decode_field_bytes(&brx)
-            .checked_add(&Secp256k1::ORDER)
-            .into_option()
-        {
-            Some(restored) => {
-                brx = <U256 as FieldBytesEncoding<Secp256k1>>::encode_field_bytes(&restored);
-            }
-            None => return Err(Secp256k1Err::OperationOverflow),
-        }
+/// The recovery from the scalars of the signature and of the digest. `r` is `sigr` as a
+/// big-endian integer below the order: the `x` of the signature's point is read from it,
+/// because it is an element of the base field, not of the scalars.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn recover_from_scalars<H: super::hooks::Secp256k1Hooks>(
+    sigr: Scalar,
+    sigs: Scalar,
+    message: Scalar,
+    r: &[u8; 32],
+    y_is_odd: bool,
+    x_is_reduced: bool,
+    context: &ECMultContext,
+    hooks: &mut H,
+) -> Result<Affine, Secp256k1Err> {
+    // `r` is below the order, which is below the modulus of the base field; `r + order` may
+    // be above it
+    let x = if x_is_reduced {
+        let restored = add_order(r).ok_or(Secp256k1Err::OperationOverflow)?;
+        FieldElement::from_bytes(&restored)
+    } else {
+        FieldElement::from_bytes(r)
     }
-
-    let is_odd = recovery_id.is_y_odd();
-    let x =
-        Affine::decompress_with_hooks(&brx, is_odd, hooks).ok_or(Secp256k1Err::InvalidParams)?;
+    .ok_or(Secp256k1Err::InvalidParams)?;
+    let x = Affine::lift_x_with_hooks(&x, y_is_odd, hooks).ok_or(Secp256k1Err::InvalidParams)?;
 
     recover_from_point(&x, sigr, sigs, message, context, hooks)
 }
 
-/// The recovery as the `ecrecover` of Ethereum takes it, from big-endian bytes: `r` and `s` must
-/// be in `[1, order - 1]`, the digest is reduced modulo the order, and the point of the
-/// signature is the one with the coordinate `x = r` (not `r + order`) and the `y` of the
-/// given parity. It is `recover_with_hooks` of
-/// `Signature::from_scalars(r, s)`, `RecoveryId::new(y_is_odd, false)` and the reduced digest,
-/// without the conversions through the types of `k256`.
-#[cfg(feature = "secp256k1-static-context")]
-pub fn recover_from_bytes_with_hooks<H: super::hooks::Secp256k1Hooks>(
-    digest: &[u8; 32],
-    r: &[u8; 32],
-    s: &[u8; 32],
-    y_is_odd: bool,
-    hooks: &mut H,
-) -> Result<Affine, Secp256k1Err> {
-    use super::context::ECRECOVER_CONTEXT;
-
-    let sigr = Scalar::from_be_bytes_checked(r).ok_or(Secp256k1Err::InvalidParams)?;
-    let sigs = Scalar::from_be_bytes_checked(s).ok_or(Secp256k1Err::InvalidParams)?;
-    if sigr.is_zero() || sigs.is_zero() {
-        return Err(Secp256k1Err::InvalidParams);
+/// `value + order` for big-endian integers, `None` if it does not fit 256 bits. Only a
+/// signature whose point has `x` at or above the order takes it, one in about `2^127`.
+#[cold]
+fn add_order(value: &[u8; 32]) -> Option<[u8; 32]> {
+    let mut sum = [0u8; 32];
+    let mut carry = 0u16;
+    for i in (0..32).rev() {
+        let digit = u16::from(value[i]) + u16::from(ORDER_BYTES[i]) + carry;
+        sum[i] = digit as u8;
+        carry = digit >> 8;
     }
-    let message = Scalar::from_be_bytes_reduced(digest);
-
-    // `r` is below the order, which is below the modulus of the base field
-    let x = FieldElement::from_bytes(r).ok_or(Secp256k1Err::InvalidParams)?;
-    let x = Affine::lift_x_with_hooks(&x, y_is_odd, hooks).ok_or(Secp256k1Err::InvalidParams)?;
-
-    recover_from_point(&x, sigr, sigs, message, &ECRECOVER_CONTEXT, hooks)
+    (carry == 0).then_some(sum)
 }
 
 /// `(s / r) x - (message / r) g` for the point `x` of the signature: checked against the
@@ -997,6 +1100,154 @@ mod tests {
                     let (r, s) = signature.split_bytes();
                     assert!(check(digest, r.into(), s.into(), recovery_id.is_y_odd()));
                 }
+            }
+        });
+    }
+
+    /// The recovery from bytes against a recovery written with the points and scalars of
+    /// `k256`, for every recovery id: any bytes, signatures that recover a key, the ids out of
+    /// range, and the points with `x` at or above the order, which are too rare to meet (one
+    /// signature in about `2^127`) and are built here
+    #[test]
+    fn recover_from_bytes_matches_k256_arithmetic() {
+        use k256::elliptic_curve::bigint::{CheckedAdd, Encoding};
+        use k256::elliptic_curve::point::DecompressPoint;
+        use k256::elliptic_curve::sec1::ToEncodedPoint;
+        use k256::elliptic_curve::subtle::Choice;
+        use k256::elliptic_curve::{ops::Reduce, Curve, PrimeField};
+        use k256::{ecdsa::SigningKey, AffinePoint, ProjectivePoint, Secp256k1, U256};
+
+        fn reference(digest: [u8; 32], r: [u8; 32], s: [u8; 32], id: u8) -> Option<[u8; 64]> {
+            if id > 3 {
+                return None;
+            }
+            let sigr = Option::<k256::Scalar>::from(k256::Scalar::from_repr(r.into()))?;
+            let sigs = Option::<k256::Scalar>::from(k256::Scalar::from_repr(s.into()))?;
+            let r_inverse = Option::<k256::Scalar>::from(sigr.invert())?;
+            if sigs == k256::Scalar::ZERO {
+                return None;
+            }
+            let z = <k256::Scalar as Reduce<U256>>::reduce_bytes(&digest.into());
+            let x = if id & 2 != 0 {
+                let sum = U256::from_be_slice(&r).checked_add(&Secp256k1::ORDER);
+                Option::<U256>::from(sum)?.to_be_bytes()
+            } else {
+                r
+            };
+            let point = AffinePoint::decompress(&x.into(), Choice::from(id & 1));
+            let point = ProjectivePoint::from(Option::<AffinePoint>::from(point)?);
+            let key = ((point * sigs - ProjectivePoint::GENERATOR * z) * r_inverse).to_affine();
+            let encoded = key.to_encoded_point(false);
+            // the point at infinity encodes in one byte
+            encoded.as_bytes()[1..].try_into().ok()
+        }
+
+        fn check(digest: [u8; 32], r: [u8; 32], s: [u8; 32], id: u8) -> bool {
+            let recovered = super::recover_from_bytes(&digest, &r, &s, id).map(|point| {
+                let mut key = [0u8; 64];
+                let ([x, y], []) = key.as_chunks_mut::<32>() else {
+                    unreachable!("64 bytes are 2 chunks of 32")
+                };
+                point.write_coordinates(x, y);
+                key
+            });
+            assert_eq!(
+                recovered.as_ref().ok(),
+                reference(digest, r, s, id).as_ref()
+            );
+            recovered.is_ok()
+        }
+
+        let scalar = |value: U256| -> [u8; 32] { value.to_be_bytes() };
+        let order = Secp256k1::ORDER;
+        let modulus =
+            U256::from_be_hex("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F");
+        let digest = [0x5a; 32];
+        let s = [0x17; 32];
+
+        // `x = order + k` for small `k`: about half of them are on the curve, and `r = k`
+        let mut on_curve = 0;
+        for k in 1u64..40 {
+            let r = scalar(U256::from_u64(k));
+            let x = scalar(order.wrapping_add(&U256::from_u64(k)));
+            let is_on_curve =
+                bool::from(AffinePoint::decompress(&x.into(), Choice::from(0)).is_some());
+            for id in [2, 3] {
+                assert_eq!(check(digest, r, s, id), is_on_curve);
+            }
+            on_curve += usize::from(is_on_curve);
+        }
+        assert!(on_curve > 8);
+
+        // `r + order` is the modulus of the base field or above it, and then above `2^256`
+        let gap = modulus.wrapping_sub(&order);
+        for (r, error) in [
+            (gap.wrapping_sub(&U256::ONE), None),
+            (gap, Some(super::Secp256k1Err::InvalidParams)),
+            (
+                gap.wrapping_add(&U256::ONE),
+                Some(super::Secp256k1Err::InvalidParams),
+            ),
+            (
+                U256::MAX.wrapping_sub(&order),
+                Some(super::Secp256k1Err::InvalidParams),
+            ),
+            (
+                U256::MAX.wrapping_sub(&order).wrapping_add(&U256::ONE),
+                Some(super::Secp256k1Err::OperationOverflow),
+            ),
+            (
+                order.wrapping_sub(&U256::ONE),
+                Some(super::Secp256k1Err::OperationOverflow),
+            ),
+        ] {
+            for id in [2, 3] {
+                let result = super::recover_from_bytes(&digest, &scalar(r), &s, id);
+                check(digest, scalar(r), s, id);
+                if let Some(error) = &error {
+                    assert_eq!(result.as_ref().err(), Some(error));
+                }
+            }
+        }
+
+        // the ids out of range
+        let one = scalar(U256::ONE);
+        for id in [4, 5, 0x80, 0xff] {
+            assert_eq!(
+                super::recover_from_bytes(&digest, &one, &s, id),
+                Err(super::Secp256k1Err::InvalidParams)
+            );
+        }
+
+        proptest!(|(digest: [u8; 32], r: [u8; 32], s: [u8; 32], id in 0u8..6, key: [u8; 32])| {
+            check(digest, r, s, id);
+
+            if let Ok(key) = SigningKey::from_bytes(&key.into()) {
+                let (signature, recovery_id) = key.sign_prehash_recoverable(&digest).unwrap();
+                let (r, s) = signature.split_bytes();
+                assert!(check(digest, r.into(), s.into(), recovery_id.to_byte()));
+                // and the signer's key is the one recovered
+                let recovered =
+                    super::recover_from_bytes(&digest, &r.into(), &s.into(), recovery_id.to_byte())
+                        .unwrap();
+                let expected = key.verifying_key().to_encoded_point(false);
+                assert_eq!(recovered.to_encoded_point(false).as_bytes(), expected.as_bytes());
+            }
+        });
+    }
+
+    #[test]
+    fn add_order_is_the_sum() {
+        use k256::elliptic_curve::bigint::{CheckedAdd, Encoding};
+        use k256::elliptic_curve::Curve;
+        use k256::{Secp256k1, U256};
+
+        assert_eq!(super::ORDER_BYTES, Secp256k1::ORDER.to_be_bytes());
+        proptest!(|(value: [u8; 32], small: u128)| {
+            for value in [value, U256::from_u128(small).to_be_bytes()] {
+                let sum = U256::from_be_slice(&value).checked_add(&Secp256k1::ORDER);
+                let expected = Option::<U256>::from(sum).map(|sum| sum.to_be_bytes());
+                prop_assert_eq!(super::add_order(&value), expected);
             }
         });
     }

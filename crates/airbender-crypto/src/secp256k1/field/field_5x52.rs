@@ -1,5 +1,5 @@
 // most of the code in this file comes from https://github.com/RustCrypto/elliptic-curves/blob/master/k256/src/arithmetic/field/field_5x52.rs
-use crate::k256::FieldBytes;
+use k256::FieldBytes;
 
 use super::mod_inv64::{ModInfo, Signed62};
 

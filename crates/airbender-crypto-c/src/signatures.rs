@@ -77,7 +77,7 @@ pub unsafe extern "C" fn zkvm_secp256k1_ecrecover(
 /// Recovery for a signature point with `x = r + n` (`r < p - n`), which Ethereum's ecrecover
 /// does not take
 fn recover_x_above_order(msg: &[u8; 32], sig: &[u8; 64], recid: u8) -> Option<Bytes<64>> {
-    use crypto::k256::{
+    use crypto::secp256k1::k256::{
         ecdsa::{RecoveryId, Signature},
         elliptic_curve::ops::Reduce,
         Scalar, U256,

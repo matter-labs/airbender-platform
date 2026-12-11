@@ -1,5 +1,8 @@
 //! The `U256` without the bigint delegation: four `u64` limbs, low first, and straight-line
-//! carry chains. On RV64 a limb product is a `mul` and a `mulhu`, and a carry a `sltu`.
+//! carry chains. They are those of [`crate::limb_carry`]: with `cfg(binbender_carry_ops)` (the
+//! RV64 Binbender guest) a sum or a difference is a flag chain, one instruction a limb, and a
+//! product or a square is the four-limb kernel; elsewhere a limb product is a `mul` and a
+//! `mulhu` (or one wide product), and a carry a comparison.
 
 use core::cmp::Ordering;
 use core::mem::MaybeUninit;
@@ -61,29 +64,36 @@ impl PartialOrd for U256 {
 }
 
 /// `(low, high)` of `a * b + c + d`, which fits two limbs
+#[cfg(not(binbender_carry_ops))]
 #[inline(always)]
 fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let t = u128::from(a) * u128::from(b) + u128::from(c) + u128::from(d);
     (t as u64, (t >> 64) as u64)
 }
 
-/// `a + b + carry` and its carry
+/// The eight limbs of `a * b`, by the four-limb kernel. `a` and `b` may be the same place.
+#[cfg(binbender_carry_ops)]
 #[inline(always)]
-fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
-    let (sum, c1) = a.overflowing_add(b);
-    let (sum, c2) = sum.overflowing_add(u64::from(carry));
-    (sum, c1 | c2)
+fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
+    let mut out = MaybeUninit::<[u64; 8]>::uninit();
+    // SAFETY: the operands are four readable limbs each, and `out` is eight writable limbs of
+    // this frame, outside both; the kernel writes all eight
+    unsafe {
+        crate::limb_carry::bp_limb_product4(out.as_mut_ptr().cast(), a.as_ptr(), b.as_ptr());
+        out.assume_init()
+    }
 }
 
-/// `a - b - borrow` and its borrow
+/// The eight limbs of `a * a`: the kernel's product, which costs less than the ten limb products
+/// of a square with their doubling
+#[cfg(binbender_carry_ops)]
 #[inline(always)]
-fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
-    let (difference, b1) = a.overflowing_sub(b);
-    let (difference, b2) = difference.overflowing_sub(u64::from(borrow));
-    (difference, b1 | b2)
+fn widening_square(a: &[u64; 4]) -> [u64; 8] {
+    widening_mul(a, a)
 }
 
 /// The eight limbs of `a * b`: four rows of four limb products
+#[cfg(not(binbender_carry_ops))]
 #[inline(always)]
 fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
     let mut out = [0u64; 8];
@@ -99,6 +109,7 @@ fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
 
 /// The eight limbs of `a * a`: the six products `a_i a_j` (`i < j`) once and doubled, and the
 /// four squares
+#[cfg(not(binbender_carry_ops))]
 #[inline(always)]
 fn widening_square(a: &[u64; 4]) -> [u64; 8] {
     let mut out = [0u64; 8];
@@ -170,27 +181,26 @@ impl U256 {
 
     #[inline(always)]
     pub fn overflowing_add_assign(&mut self, rhs: &Self) -> bool {
-        let mut carry = false;
-        for (limb, other) in self.0.iter_mut().zip(&rhs.0) {
-            (*limb, carry) = adc(*limb, *other, carry);
-        }
+        let (sum, carry) = crate::limb_carry::add(self.0, &rhs.0);
+        self.0 = sum;
         carry
     }
 
     #[inline(always)]
     pub fn overflowing_sub_assign(&mut self, rhs: &Self) -> bool {
-        self.overflowing_sub_assign_with_borrow_propagation(rhs, false)
+        let (difference, borrow) = crate::limb_carry::sub(self.0, &rhs.0);
+        self.0 = difference;
+        borrow
     }
 
     #[inline(always)]
     pub fn overflowing_sub_assign_with_borrow_propagation(
         &mut self,
         rhs: &Self,
-        mut borrow: bool,
+        borrow: bool,
     ) -> bool {
-        for (limb, other) in self.0.iter_mut().zip(&rhs.0) {
-            (*limb, borrow) = sbb(*limb, *other, borrow);
-        }
+        let (difference, borrow) = crate::limb_carry::sub_with_borrow(self.0, &rhs.0, borrow);
+        self.0 = difference;
         borrow
     }
 

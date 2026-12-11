@@ -9,7 +9,7 @@
 //! Nothing is constant time: the rare carries are branches.
 
 use super::field_5x52::FieldStorage5x52;
-use crate::k256::FieldBytes;
+use k256::FieldBytes;
 
 /// `2^256 mod p`
 const C: u64 = 0x1_0000_03D1;
@@ -96,13 +96,33 @@ macro_rules! hit {
 }
 
 /// `a * b + c + d`, which fits: `(2^64 - 1)^2 + 2 (2^64 - 1) = 2^128 - 1`
+#[cfg(binbender_carry_ops)]
+use crate::limb_carry::mac;
+
+#[cfg(not(binbender_carry_ops))]
 #[inline(always)]
 fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let wide = a as u128 * b as u128 + c as u128 + d as u128;
     (wide as u64, (wide >> 64) as u64)
 }
 
+#[cfg(binbender_carry_ops)]
+use crate::limb_carry::{mac_one, product};
+
+#[cfg(not(binbender_carry_ops))]
+#[inline(always)]
+fn mac_one(a: u64, b: u64, c: u64) -> (u64, u64) {
+    mac(a, b, c, 0)
+}
+
+#[cfg(not(binbender_carry_ops))]
+#[inline(always)]
+fn product(a: u64, b: u64) -> (u64, u64) {
+    mac(a, b, 0, 0)
+}
+
 /// `a + b + carry`
+#[cfg_attr(binbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
     let (sum, first) = a.overflowing_add(b);
@@ -111,6 +131,7 @@ fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
 }
 
 /// `a - b - borrow`
+#[cfg_attr(binbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
     let (difference, first) = a.overflowing_sub(b);
@@ -186,19 +207,27 @@ fn borrow_up(mut r: [u64; 4]) -> [u64; 4] {
     r
 }
 
-/// `low + C * high` folded below `2^256`.
+/// `low + C * high` up to its last carry: `(r, carry)` with the sum congruent to
+/// `r + carry * 2^64`.
 ///
-/// The sum is `carry * 2^256 + r` with `carry <= C`, and `carry * 2^256` is `carry * C`, below
-/// `2^67`: it goes into the lowest limb, and what it carries (0, 1 or 2) into the second, which
-/// overflows only if it is `2^64 - 2` or more: the cold path.
+/// The sum is `top * 2^256 + r` with `top <= C`, and `top * 2^256` is `top * C`, below
+/// `2^67`: it goes into the lowest limb, and what it carries (0, 1 or 2) is the carry.
+#[cfg_attr(binbender_carry_ops, allow(dead_code))]
 #[inline(always)]
-fn reduce_wide(low: [u64; 4], high: [u64; 4]) -> [u64; 4] {
-    hit!(Reduce);
-    let (r0, carry) = mac(high[0], C, low[0], 0);
+fn fold_wide(low: [u64; 4], high: [u64; 4]) -> ([u64; 4], u64) {
+    let (r0, carry) = mac_one(high[0], C, low[0]);
     let (r1, carry) = mac(high[1], C, low[1], carry);
     let (r2, carry) = mac(high[2], C, low[2], carry);
     let (r3, carry) = mac(high[3], C, low[3], carry);
-    let (r0, carry) = mac(carry, C, r0, 0);
+    let (r0, carry) = mac_one(carry, C, r0);
+    ([r0, r1, r2, r3], carry)
+}
+
+/// `r + carry * 2^64` folded below `2^256`, for the carry of a fold (0, 1 or 2): it goes into
+/// the second limb, which overflows only if it is `2^64 - 2` or more: the cold path.
+#[inline(always)]
+fn settle([r0, r1, r2, r3]: [u64; 4], carry: u64) -> [u64; 4] {
+    hit!(Reduce);
     #[cfg(test)]
     if carry != 0 {
         hit!(ReduceFoldCarry);
@@ -211,25 +240,57 @@ fn reduce_wide(low: [u64; 4], high: [u64; 4]) -> [u64; 4] {
     [r0, sum, r2, r3]
 }
 
+/// The product and the square on the carry-flag instructions, up to the last carry of the fold
+#[cfg(binbender_carry_ops)]
+#[path = "field_4x64_carry.rs"]
+mod carry;
+
+/// `a * b` folded below `2^256`
+#[inline(always)]
+fn mul_reduced(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    #[cfg(binbender_carry_ops)]
+    let (r, carry) = carry::mul_folded(a, b);
+    #[cfg(not(binbender_carry_ops))]
+    let (r, carry) = {
+        let (low, high) = mul_wide(a, b);
+        fold_wide(low, high)
+    };
+    settle(r, carry)
+}
+
+/// `a * a` folded below `2^256`
+#[inline(always)]
+fn square_reduced(a: &[u64; 4]) -> [u64; 4] {
+    #[cfg(binbender_carry_ops)]
+    let (r, carry) = carry::square_folded(a);
+    #[cfg(not(binbender_carry_ops))]
+    let (r, carry) = {
+        let (low, high) = square_wide(a);
+        fold_wide(low, high)
+    };
+    settle(r, carry)
+}
+
 /// The 512-bit product, low half and high half
+#[cfg_attr(binbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn mul_wide(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
-    let (t0, carry) = mac(a[0], b[0], 0, 0);
-    let (t1, carry) = mac(a[0], b[1], carry, 0);
-    let (t2, carry) = mac(a[0], b[2], carry, 0);
-    let (t3, t4) = mac(a[0], b[3], carry, 0);
+    let (t0, carry) = product(a[0], b[0]);
+    let (t1, carry) = mac_one(a[0], b[1], carry);
+    let (t2, carry) = mac_one(a[0], b[2], carry);
+    let (t3, t4) = mac_one(a[0], b[3], carry);
 
-    let (t1, carry) = mac(a[1], b[0], t1, 0);
+    let (t1, carry) = mac_one(a[1], b[0], t1);
     let (t2, carry) = mac(a[1], b[1], t2, carry);
     let (t3, carry) = mac(a[1], b[2], t3, carry);
     let (t4, t5) = mac(a[1], b[3], t4, carry);
 
-    let (t2, carry) = mac(a[2], b[0], t2, 0);
+    let (t2, carry) = mac_one(a[2], b[0], t2);
     let (t3, carry) = mac(a[2], b[1], t3, carry);
     let (t4, carry) = mac(a[2], b[2], t4, carry);
     let (t5, t6) = mac(a[2], b[3], t5, carry);
 
-    let (t3, carry) = mac(a[3], b[0], t3, 0);
+    let (t3, carry) = mac_one(a[3], b[0], t3);
     let (t4, carry) = mac(a[3], b[1], t4, carry);
     let (t5, carry) = mac(a[3], b[2], t5, carry);
     let (t6, t7) = mac(a[3], b[3], t6, carry);
@@ -238,16 +299,17 @@ fn mul_wide(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
 }
 
 /// The 512-bit square: the six cross products once, doubled, then the four squares
+#[cfg_attr(binbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
-    let (t1, carry) = mac(a[0], a[1], 0, 0);
-    let (t2, carry) = mac(a[0], a[2], carry, 0);
-    let (t3, t4) = mac(a[0], a[3], carry, 0);
+    let (t1, carry) = product(a[0], a[1]);
+    let (t2, carry) = mac_one(a[0], a[2], carry);
+    let (t3, t4) = mac_one(a[0], a[3], carry);
 
-    let (t3, carry) = mac(a[1], a[2], t3, 0);
+    let (t3, carry) = mac_one(a[1], a[2], t3);
     let (t4, t5) = mac(a[1], a[3], t4, carry);
 
-    let (t5, t6) = mac(a[2], a[3], t5, 0);
+    let (t5, t6) = mac_one(a[2], a[3], t5);
 
     let t7 = t6 >> 63;
     let t6 = t6 << 1 | t5 >> 63;
@@ -257,7 +319,7 @@ fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
     let t2 = t2 << 1 | t1 >> 63;
     let t1 = t1 << 1;
 
-    let (t0, carry) = mac(a[0], a[0], 0, 0);
+    let (t0, carry) = product(a[0], a[0]);
     let (t1, carry) = adc(t1, carry, false);
     let (t2, carry) = mac(a[1], a[1], t2, carry as u64);
     let (t3, carry) = adc(t3, carry, false);
@@ -277,10 +339,16 @@ fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
 #[inline(always)]
 fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Add);
-    let (r0, carry) = a[0].overflowing_add(b[0]);
-    let (r1, carry) = adc(a[1], b[1], carry);
-    let (r2, carry) = adc(a[2], b[2], carry);
-    let (r3, carry) = adc(a[3], b[3], carry);
+    #[cfg(binbender_carry_ops)]
+    let ([r0, r1, r2, r3], carry) = crate::limb_carry::add(*a, b);
+    #[cfg(not(binbender_carry_ops))]
+    let ([r0, r1, r2, r3], carry) = {
+        let (r0, carry) = a[0].overflowing_add(b[0]);
+        let (r1, carry) = adc(a[1], b[1], carry);
+        let (r2, carry) = adc(a[2], b[2], carry);
+        let (r3, carry) = adc(a[3], b[3], carry);
+        ([r0, r1, r2, r3], carry)
+    };
     #[cfg(test)]
     if carry {
         hit!(AddCarry);
@@ -301,10 +369,16 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 #[inline(always)]
 fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Sub);
-    let (r0, borrow) = a[0].overflowing_sub(b[0]);
-    let (r1, borrow) = sbb(a[1], b[1], borrow);
-    let (r2, borrow) = sbb(a[2], b[2], borrow);
-    let (r3, borrow) = sbb(a[3], b[3], borrow);
+    #[cfg(binbender_carry_ops)]
+    let ([r0, r1, r2, r3], borrow) = crate::limb_carry::sub(*a, b);
+    #[cfg(not(binbender_carry_ops))]
+    let ([r0, r1, r2, r3], borrow) = {
+        let (r0, borrow) = a[0].overflowing_sub(b[0]);
+        let (r1, borrow) = sbb(a[1], b[1], borrow);
+        let (r2, borrow) = sbb(a[2], b[2], borrow);
+        let (r3, borrow) = sbb(a[3], b[3], borrow);
+        ([r0, r1, r2, r3], borrow)
+    };
     #[cfg(test)]
     if borrow {
         hit!(SubBorrow);
@@ -325,20 +399,30 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 #[inline(always)]
 fn sub_two(a: &[u64; 4], b: &[u64; 4], c: &[u64; 4]) -> [u64; 4] {
     hit!(SubTwo);
-    let (difference, first) = a[0].overflowing_sub(b[0]);
-    let (r0, second) = difference.overflowing_sub(c[0]);
-    let mut borrow = first as u64 + second as u64;
-    let mut r = [r0, 0, 0, 0];
-    let mut i = 1;
-    while i < 4 {
-        let (difference, first) = a[i].overflowing_sub(b[i]);
-        let (difference, second) = difference.overflowing_sub(c[i]);
-        let (difference, third) = difference.overflowing_sub(borrow);
-        r[i] = difference;
-        // at most two: the limb is at least `-(2^65 - 2) - 2`
-        borrow = first as u64 + second as u64 + third as u64;
-        i += 1;
-    }
+    #[cfg(binbender_carry_ops)]
+    let (r, borrow) = {
+        let (r, first) = crate::limb_carry::sub(*a, b);
+        let (r, second) = crate::limb_carry::sub(r, c);
+        (r, u64::from(first) + u64::from(second))
+    };
+    #[cfg(not(binbender_carry_ops))]
+    let (r, borrow) = {
+        let (difference, first) = a[0].overflowing_sub(b[0]);
+        let (r0, second) = difference.overflowing_sub(c[0]);
+        let mut borrow = first as u64 + second as u64;
+        let mut r = [r0, 0, 0, 0];
+        let mut i = 1;
+        while i < 4 {
+            let (difference, first) = a[i].overflowing_sub(b[i]);
+            let (difference, second) = difference.overflowing_sub(c[i]);
+            let (difference, third) = difference.overflowing_sub(borrow);
+            r[i] = difference;
+            // at most two: the limb is at least `-(2^65 - 2) - 2`
+            borrow = first as u64 + second as u64 + third as u64;
+            i += 1;
+        }
+        (r, borrow)
+    };
     #[cfg(test)]
     if borrow != 0 {
         hit!(SubTwoBorrow);
@@ -357,20 +441,20 @@ fn sub_two(a: &[u64; 4], b: &[u64; 4], c: &[u64; 4]) -> [u64; 4] {
 /// `a * small` folded below `2^256`.
 ///
 /// The top limb of the product is below `small`, and times `C` below `2^65`: it goes into the
-/// lowest limb, and what it carries (0, 1 or 2) into the second, as in `reduce_wide`.
+/// lowest limb, and what it carries (0, 1 or 2) into the second, as in `settle`.
 #[inline(always)]
 fn mul_small(a: &[u64; 4], small: u32) -> [u64; 4] {
     hit!(Small);
     let small = small as u64;
-    let (r0, carry) = mac(a[0], small, 0, 0);
-    let (r1, carry) = mac(a[1], small, carry, 0);
-    let (r2, carry) = mac(a[2], small, carry, 0);
-    let (r3, top) = mac(a[3], small, carry, 0);
+    let (r0, carry) = product(a[0], small);
+    let (r1, carry) = mac_one(a[1], small, carry);
+    let (r2, carry) = mac_one(a[2], small, carry);
+    let (r3, top) = mac_one(a[3], small, carry);
     #[cfg(test)]
     if top != 0 {
         hit!(SmallFold);
     }
-    let (r0, carry) = mac(top, C, r0, 0);
+    let (r0, carry) = mac_one(top, C, r0);
     let (sum, overflow) = r1.overflowing_add(carry);
     if overflow {
         hit!(SmallSecondCarry);
@@ -443,7 +527,8 @@ impl FieldElement4x64 {
     /// The element of canonical big-endian bytes, `None` for the modulus or above
     #[inline(always)]
     pub(super) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
-        let value = Self::from_bytes_unchecked(bytes);
+        // aligned word loads and `bswap64`, where the constant function assembles 32 bytes
+        let value = Self(crate::byte_order64::be_bytes_to_le_limbs(bytes));
         if is_at_least_p(&value.0) {
             None
         } else {
@@ -505,27 +590,17 @@ impl FieldElement4x64 {
     /// The canonical big-endian bytes into `bytes`
     #[inline(always)]
     pub(super) fn write_bytes(self, bytes: &mut [u8; 32]) {
-        let limbs = canonical(&self.0);
-        for (chunk, limb) in bytes
-            .as_chunks_mut::<8>()
-            .0
-            .iter_mut()
-            .zip(limbs.iter().rev())
-        {
-            *chunk = limb.to_be_bytes();
-        }
+        crate::byte_order64::le_limbs_to_be_bytes(&canonical(&self.0), bytes);
     }
 
     #[inline(always)]
     pub(super) fn mul_in_place(&mut self, rhs: &Self) {
-        let (low, high) = mul_wide(&self.0, &rhs.0);
-        self.0 = reduce_wide(low, high);
+        self.0 = mul_reduced(&self.0, &rhs.0);
     }
 
     #[inline(always)]
     pub(super) fn square_in_place(&mut self) {
-        let (low, high) = square_wide(&self.0);
-        self.0 = reduce_wide(low, high);
+        self.0 = square_reduced(&self.0);
     }
 
     #[inline(always)]
@@ -2027,10 +2102,8 @@ mod tests {
                 core::hint::black_box(add(&a, &b));
                 core::hint::black_box(sub(&a, &b));
                 core::hint::black_box(sub_two(&a, &b, &random.uniform()));
-                let (low, high) = mul_wide(&a, &b);
-                core::hint::black_box(reduce_wide(low, high));
-                let (low, high) = square_wide(&a);
-                core::hint::black_box(reduce_wide(low, high));
+                core::hint::black_box(mul_reduced(&a, &b));
+                core::hint::black_box(square_reduced(&a));
                 core::hint::black_box(mul_small(&a, 3));
                 core::hint::black_box(FieldElement4x64(a).normalizes_to_zero());
                 core::hint::black_box(canonical(&a));
@@ -2077,9 +2150,9 @@ mod tests {
     fn branch_frequencies_in_recoveries() {
         use crate::hints::test_support::TapeOracle;
         use crate::hints::{HintTarget, RecordingHintOracle};
-        use crate::k256::ecdsa::SigningKey;
         use crate::precompiles::secp256k1_ecrecover;
         use crate::sha256::Digest;
+        use k256::ecdsa::SigningKey;
 
         const SIGNATURES: u32 = 64;
         fn hash(label: &str, index: u32) -> [u8; 32] {

@@ -1,20 +1,20 @@
 // modified version of https://github.com/RustCrypto/elliptic-curves/blob/master/k256/src/arithmetic/scalar/wide64.rs
 
-use crate::k256::elliptic_curve::bigint::{Encoding, Limb, U256};
+//
+// The scalar is its four 64-bit limbs, least significant first, and its arithmetic is the limb
+// chains of `limb_carry`: the big integers of `crypto_bigint` (through `k256`) appear only in
+// the conversions from the types of `k256`, in the constant of the order and in the tests.
 
-const _: () = const {
-    assert!(core::mem::size_of::<crate::k256::Scalar>() == core::mem::size_of::<ScalarInner>());
-    assert!(core::mem::align_of::<crate::k256::Scalar>() >= core::mem::align_of::<ScalarInner>());
-};
+use crate::limb_carry;
 
 #[derive(Clone, Copy)]
-pub struct ScalarInner(U256);
+pub struct ScalarInner([u64; 4]);
 
 impl core::fmt::Debug for ScalarInner {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("0x")?;
         let bytes = self.to_be_bytes();
-        for b in bytes.as_slice().iter() {
+        for b in bytes.iter() {
             f.write_fmt(format_args!("{b:02x}"))?;
         }
 
@@ -23,8 +23,8 @@ impl core::fmt::Debug for ScalarInner {
 }
 
 impl ScalarInner {
-    pub(super) const ZERO: Self = Self(U256::ZERO);
-    pub(super) const ONE: Self = Self(U256::ONE);
+    pub(super) const ZERO: Self = Self([0; 4]);
+    pub(super) const ONE: Self = Self([1, 0, 0, 0]);
     pub(super) const ORDER: Self = Self::from_be_hex(super::ORDER_HEX);
 
     pub(super) const MINUS_LAMBDA: Self = Self::from_be_bytes_unchecked(&[
@@ -57,37 +57,85 @@ impl ScalarInner {
         0x7f, 0x71,
     ]);
 
+    /// The limbs of a big-endian integer, which the caller knows to be below the order (or
+    /// reads as an integer, as the digit recoding does). For constants: at run time
+    /// `from_be_bytes` reads whole words.
     pub(super) const fn from_be_bytes_unchecked(bytes: &[u8; 32]) -> Self {
-        Self(U256::from_be_slice(bytes))
+        let mut limbs = [0u64; 4];
+        let mut i = 0;
+        while i < 32 {
+            limbs[3 - i / 8] = limbs[3 - i / 8] << 8 | bytes[i] as u64;
+            i += 1;
+        }
+        Self(limbs)
     }
 
-    #[cfg(all(test, feature = "secp256k1-static-context"))]
+    /// The limbs of a big-endian integer, not reduced
+    #[inline(always)]
     pub(super) fn from_be_bytes(bytes: &[u8; 32]) -> Self {
-        Self(U256::from_be_slice(bytes))
+        Self(crate::byte_order64::be_bytes_to_le_limbs(bytes))
     }
 
-    #[allow(clippy::missing_transmute_annotations)]
-    pub(crate) fn from_k256_scalar(s: crate::k256::Scalar) -> Self {
-        unsafe { Self(core::mem::transmute(s)) }
+    /// The scalar of a big-endian integer, `None` if it is not below the order
+    #[inline(always)]
+    pub(super) fn from_be_bytes_checked(bytes: &[u8; 32]) -> Option<Self> {
+        Self::from_canonical_limbs(crate::byte_order64::be_bytes_to_le_limbs(bytes))
+    }
+
+    /// The scalar of a big-endian integer, reduced modulo the order
+    #[inline(always)]
+    pub(super) fn from_be_bytes_reduced(bytes: &[u8; 32]) -> Self {
+        Self(Self::from_be_bytes(bytes).reduced())
+    }
+
+    /// The scalar of the limbs of an integer, `None` if it is not below the order
+    #[inline(always)]
+    pub(super) fn from_canonical_limbs(limbs: [u64; 4]) -> Option<Self> {
+        let (_, below) = limb_carry::sub(limbs, &Self::ORDER.0);
+        below.then_some(Self(limbs))
+    }
+
+    /// An integer below `2^128`
+    #[inline(always)]
+    pub(super) const fn from_u128(x: u128) -> Self {
+        Self([x as u64, (x >> 64) as u64, 0, 0])
+    }
+
+    pub(crate) fn from_k256_scalar(s: k256::Scalar) -> Self {
+        Self(k256::U256::from(s).to_words())
     }
 
     pub(super) const fn from_be_hex(hex: &str) -> Self {
-        Self(U256::from_be_hex(hex))
+        Self(k256::U256::from_be_hex(hex).to_words())
     }
 
     pub(super) fn to_be_bytes(self) -> [u8; 32] {
-        self.0.to_be_bytes()
+        let mut bytes = [0u8; 32];
+        crate::byte_order64::le_limbs_to_be_bytes(&self.0, &mut bytes);
+        bytes
+    }
+
+    /// The integer below the order with the residue of the limbs, which are below `2^256`, less
+    /// than twice the order: one conditional subtraction
+    #[inline(always)]
+    fn reduced(&self) -> [u64; 4] {
+        let (difference, borrow) = limb_carry::sub(self.0, &Self::ORDER.0);
+        if borrow {
+            self.0
+        } else {
+            difference
+        }
     }
 
     pub(super) fn bits(&self, offset: usize, count: usize) -> u32 {
         // check requested bits must be from the same limb
         debug_assert!((offset + count - 1) >> 6 == offset >> 6);
-        let limbs = self.0.as_words();
+        let limbs = &self.0;
         ((limbs[offset >> 6] >> (offset & 0x3F)) & ((1 << count) - 1)) as u32
     }
 
     pub(super) fn limbs(&self) -> [u64; 4] {
-        *self.0.as_words()
+        self.0
     }
 
     pub(super) fn bits_var(&self, offset: usize, count: usize) -> u32 {
@@ -98,7 +146,7 @@ impl ScalarInner {
             self.bits(offset, count)
         } else {
             debug_assert!((offset >> 6) + 1 < 4);
-            let limbs = self.0.as_words();
+            let limbs = &self.0;
             (((limbs[offset >> 6] >> (offset & 0x3F))
                 | (limbs[(offset >> 6) + 1] << (64 - (offset & 0x3F))))
                 & ((1 << count) - 1)) as u32
@@ -106,12 +154,12 @@ impl ScalarInner {
     }
 
     pub(super) fn decompose_128(&self) -> (Self, Self) {
-        let words = self.0.as_words();
+        let words = &self.0;
 
-        let r1 = U256::from_words([words[0], words[1], 0, 0]);
-        let r2 = U256::from_words([words[2], words[3], 0, 0]);
-
-        (Self(r1), Self(r2))
+        (
+            Self([words[0], words[1], 0, 0]),
+            Self([words[2], words[3], 0, 0]),
+        )
     }
 
     pub(super) fn decompose(self) -> (Self, Self) {
@@ -132,22 +180,19 @@ impl ScalarInner {
         (r1, c1)
     }
 
-    pub(super) fn eq_mod(&self, other: &Self, modulus: &Self) -> bool {
-        let (order, _) =
-            crate::k256::elliptic_curve::bigint::NonZero::<crate::k256::U256>::const_new(modulus.0);
-        let a = self.0.rem(&order);
-        let b = other.0.rem(&order);
-
-        a == b
+    /// Whether the two are the same residue modulo the order
+    #[cfg(test)]
+    fn eq_mod_order(&self, other: &Self) -> bool {
+        self.reduced() == other.reduced()
     }
 
     pub(super) fn mul_shift_384_vartime(&mut self, b: &Self) {
         let mut b = *b;
         self.mul_wide(&mut b);
 
-        let words = b.0.as_words();
+        let words = &b.0;
         let l = words[1];
-        self.0 = U256::from_words([words[2], words[3], 0, 0]);
+        self.0 = [words[2], words[3], 0, 0];
 
         if (l >> 63) & 1 != 0 {
             self.add_in_place(&Self::ONE);
@@ -164,26 +209,40 @@ impl ScalarInner {
         self.mul_inner(rhs);
     }
 
+    /// The sum of two scalars below the order (or one below it and one equal to it), below
+    /// the order: the sum less the order where it reaches it, which a carry out of the limbs
+    /// also tells
     pub(super) fn add_in_place(&mut self, rhs: &Self) {
-        self.0 = self.0.add_mod(&rhs.0, &Self::ORDER.0);
+        let (sum, carry) = limb_carry::add(self.0, &rhs.0);
+        let (difference, borrow) = limb_carry::sub(sum, &Self::ORDER.0);
+        self.0 = if carry || !borrow { difference } else { sum };
     }
 
+    /// The order less the scalar, and zero for zero
     pub(super) fn negate_in_place(&mut self) {
-        self.0 = self.0.neg_mod(&Self::ORDER.0);
+        let l = &self.0;
+        if l[0] | l[1] | l[2] | l[3] != 0 {
+            self.0 = limb_carry::wrapping_sub(Self::ORDER.0, &self.0);
+        }
     }
 
+    /// Whether the scalar is zero modulo the order: of the integers below `2^256`, zero and
+    /// the order itself
     pub(super) fn is_zero(&self) -> bool {
-        self.eq_mod(&ScalarInner::ZERO, &ScalarInner::ORDER)
+        let l = &self.0;
+        let n = &Self::ORDER.0;
+        l[0] | l[1] | l[2] | l[3] == 0
+            || (l[0] ^ n[0]) | (l[1] ^ n[1]) | (l[2] ^ n[2]) | (l[3] ^ n[3]) == 0
     }
 
     fn mul_inner(&mut self, mut rhs: Self) {
-        const MODULUS: [u64; 4] = ScalarInner::ORDER.0.to_words();
+        const MODULUS: [u64; 4] = ScalarInner::ORDER.0;
         const NEG_MODULUS: [u64; 4] = [!MODULUS[0] + 1, !MODULUS[1], !MODULUS[2], !MODULUS[3]];
 
         self.mul_wide(&mut rhs);
 
-        let w = self.0.as_words();
-        let n = rhs.0.as_words();
+        let w = &self.0;
+        let n = &rhs.0;
         let n0 = n[0];
         let n1 = n[1];
         let n2 = n[2];
@@ -256,22 +315,18 @@ impl ScalarInner {
         let r3 = (c & 0xFFFFFFFFFFFFFFFFu128) as u64;
         c >>= 64;
 
-        let r = U256::from_words([r0, r1, r2, r3]);
-        let (r2, underflow) = r.sbb(&ScalarInner::ORDER.0, Limb::ZERO);
-        let high_bit = c as u8;
-        let underflow = (underflow.0 >> 63) as u8;
-
-        match (1u8 & !underflow) | high_bit {
-            0 => self.0 = r,
-            1 => self.0 = r2,
-            _ => panic!(),
-        }
+        // the 257-bit result is below twice the order: it is at or above the order where the
+        // subtraction does not borrow, or the bit above the limbs is set
+        debug_assert!(c <= 1);
+        let r = [r0, r1, r2, r3];
+        let (reduced, borrow) = limb_carry::sub(r, &MODULUS);
+        self.0 = if !borrow || c != 0 { reduced } else { r };
     }
 
     // stores lower bits in self, higher in rhs
     fn mul_wide(&mut self, rhs: &mut Self) {
-        let a = self.0.as_words();
-        let b = rhs.0.as_words();
+        let a = self.0;
+        let b = rhs.0;
 
         // 160 bit accumulator.
         let c0 = 0;
@@ -304,8 +359,8 @@ impl ScalarInner {
         let (l6, c0, _c1) = (c0, c1, 0);
         let l7 = c0;
 
-        self.0 = U256::from_words([l0, l1, l2, l3]);
-        rhs.0 = U256::from_words([l4, l5, l6, l7]);
+        self.0 = [l0, l1, l2, l3];
+        rhs.0 = [l4, l5, l6, l7];
     }
 }
 
@@ -370,10 +425,11 @@ impl proptest::arbitrary::Arbitrary for ScalarInner {
         use proptest::prelude::{any, Strategy};
 
         any::<[u64; 4]>().prop_map(|words| {
-            let (order, _) =
-                crate::k256::elliptic_curve::bigint::NonZero::<U256>::const_new(Self::ORDER.0);
-            let u256 = U256::from_words(words).rem(&order);
-            Self(u256)
+            use k256::U256;
+            let (order, _) = k256::elliptic_curve::bigint::NonZero::<U256>::const_new(
+                U256::from_words(Self::ORDER.0),
+            );
+            Self(U256::from_words(words).rem(&order).to_words())
         })
     }
 
@@ -383,13 +439,14 @@ impl proptest::arbitrary::Arbitrary for ScalarInner {
 #[cfg(test)]
 impl PartialEq for ScalarInner {
     fn eq(&self, other: &Self) -> bool {
-        self.eq_mod(other, &Self::ORDER)
+        self.eq_mod_order(other)
     }
 }
 
 #[cfg(test)]
 impl PartialOrd for ScalarInner {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        self.0.partial_cmp(&other.0)
+        // as integers: from the most significant limb
+        self.0.iter().rev().partial_cmp(other.0.iter().rev())
     }
 }

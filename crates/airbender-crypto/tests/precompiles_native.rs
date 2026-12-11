@@ -130,8 +130,8 @@ fn bls12_381_endpoints_with_hints_match() {
 #[cfg(feature = "secp256k1-static-context")]
 #[test]
 fn ecrecover_with_hints_matches() {
-    use airbender_crypto::k256::ecdsa::SigningKey;
     use airbender_crypto::precompiles::secp256k1_ecrecover;
+    use airbender_crypto::secp256k1::k256::ecdsa::SigningKey;
 
     let digest = [0x25; 32];
     let key = SigningKey::from_bytes(&[1; 32].into()).unwrap();

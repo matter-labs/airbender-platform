@@ -710,13 +710,9 @@ impl<'a, O: MemoryOracle> ModexpAdvisor for OracleAdvisor<'a, O> {
         // The lengths are untrusted words: they are bounded here, before anything is received
         // into the buffers (both bounds are below their capacity); the values are checked by
         // `reduce_product_into`.
-        // the two length words at once (one advice word on the packed transport): the quotient's
-        // in the low half
-        let lengths = oracle
-            .read_u64()
+        let (q_len, r_len) = oracle
+            .read_modexp_lengths()
             .expect("modexp advice: the hint has the lengths");
-        let q_len = lengths as u32 as usize;
-        let r_len = (lengths >> 32) as usize;
 
         let max_quotient_digits = BigintRepr::max_quotient_digits(a.digits, m.digits);
         let max_remainder_digits = m.digits;

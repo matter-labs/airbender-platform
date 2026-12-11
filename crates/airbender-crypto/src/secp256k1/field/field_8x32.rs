@@ -2,7 +2,7 @@ use crate::ark_ff_delegation::{BigInt, BigIntMacro, BigInteger};
 use crate::bigint_delegation::{
     u256, DelegatedBarretParams, DelegatedModParams, DelegatedMontParams,
 };
-use crate::k256::FieldBytes;
+use k256::FieldBytes;
 
 use super::field_10x26::FieldStorage10x26;
 

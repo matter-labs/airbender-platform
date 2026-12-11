@@ -38,6 +38,23 @@ pub trait Divider<F> {
     fn divide<'a>(&mut self, fraction: &mut [F; 2], quotient: &'a mut MaybeUninit<F>) -> &'a mut F;
 }
 
+/// The check of a division from a hint, on the field's own product (the lazy reduction of a
+/// base field where the build has it), for a [`Divider`] outside this crate
+pub trait QuotientCheck: Sized {
+    /// Whether `self * fraction[1] = fraction[0]`. A non-zero denominator has one such element,
+    /// the quotient. The denominator is overwritten.
+    fn is_quotient_of(&self, fraction: &mut [Self; 2]) -> bool;
+}
+
+impl<F: Field + CopyAssign> QuotientCheck for F {
+    #[inline(always)]
+    fn is_quotient_of(&self, fraction: &mut [Self; 2]) -> bool {
+        let [numerator, denominator] = fraction;
+        denominator.mul_assign_inline(self);
+        *denominator == *numerator
+    }
+}
+
 /// Divides by the inverse that the field computes
 pub struct InvertingDivider;
 
@@ -115,7 +132,7 @@ impl<F: Field + CopyAssign> Point<F> {
         self.x.copy_assign(p.x);
         self.y.copy_assign(p.y);
         if p.negate {
-            self.y.neg_in_place();
+            self.y.neg_in_place_inline();
         }
         self.infinity = false;
     }
@@ -127,7 +144,7 @@ impl<F: Field + CopyAssign> Point<F> {
         fp_tmp!(x3 = slope);
         x3.mul_assign_inline(slope);
         x3.sub_assign_inline(&self.x);
-        *x3 -= x2.unwrap_or(&self.x);
+        x3.sub_assign_inline(x2.unwrap_or(&self.x));
 
         self.x.sub_assign_inline(&*x3);
         self.x.mul_assign_inline(slope);
@@ -146,9 +163,9 @@ impl<F: Field + CopyAssign> Point<F> {
         let (numerator, denominator) = fraction.set(&self.x, &self.y);
         numerator.mul_assign_inline(&self.x);
         fp_tmp!(square = &*numerator);
-        numerator.double_in_place();
-        *numerator += &*square;
-        denominator.double_in_place();
+        numerator.double_in_place_inline();
+        numerator.add_assign_inline(&*square);
+        denominator.double_in_place_inline();
         if denominator.is_zero() {
             // a point of order 2
             self.infinity = true;
@@ -167,7 +184,7 @@ impl<F: Field + CopyAssign> Point<F> {
         let (numerator, denominator) = if p.negate {
             // (-y - y_r) / (x - x_r) = (y + y_r) / (x_r - x)
             let (numerator, denominator) = fraction.set(p.y, &self.x);
-            *numerator += &self.y;
+            numerator.add_assign_inline(&self.y);
             denominator.sub_assign_inline(p.x);
             (numerator, denominator)
         } else {
@@ -232,7 +249,7 @@ impl<F: Field + CopyAssign> Point<F> {
 
         // the slope of (self + p) + self is -(slope + 2 y_r / (x_t - x_r))
         let (numerator, denominator) = fraction.set(&self.y, x_t);
-        numerator.double_in_place();
+        numerator.double_in_place_inline();
         denominator.sub_assign_inline(&self.x);
         if denominator.is_zero() {
             self.double(divider);
@@ -242,7 +259,7 @@ impl<F: Field + CopyAssign> Point<F> {
         let mut negated_slope = MaybeUninit::uninit();
         // SAFETY: both parts were set, and the denominator is not zero
         let negated_slope = unsafe { fraction.divide(&mut negated_slope, divider) };
-        *negated_slope += &*slope;
+        negated_slope.add_assign_inline(&*slope);
 
         // x3 = slope_2² - x_r - x_t, y3 = slope_2 (x_r - x3) - y_r = -slope_2 (x3 - x_r) - y_r
         fp_tmp!(x3 = &*negated_slope);
@@ -947,6 +964,33 @@ mod tests {
         check_steps::<crate::bls12_381::curves::g1::Config>();
         check_multiplication::<crate::bls12_381::curves::g1::Config>();
         check_two_and_small::<crate::bls12_381::curves::g1::Config>();
+    }
+
+    fn check_quotients<F: Field + CopyAssign + UniformRand>() {
+        let mut rng = ark_std::test_rng();
+        for _ in 0..50 {
+            let numerator = F::rand(&mut rng);
+            let denominator = F::rand(&mut rng);
+            let Some(inverse) = denominator.inverse() else {
+                continue;
+            };
+            let quotient = numerator * inverse;
+            assert!(quotient.is_quotient_of(&mut [numerator, denominator]));
+            assert!(!(quotient + F::ONE).is_quotient_of(&mut [numerator, denominator]));
+            assert!(
+                !(-quotient).is_quotient_of(&mut [numerator, denominator]) || numerator.is_zero()
+            );
+        }
+        // every element is a quotient of 0 / 0 only: the caller keeps the denominator non-zero
+        assert!(F::ZERO.is_quotient_of(&mut [F::ZERO, F::ONE]));
+        assert!(!F::ONE.is_quotient_of(&mut [F::ZERO, F::ONE]));
+    }
+
+    #[test]
+    fn the_quotient_check_accepts_the_quotient_only() {
+        check_quotients::<crate::bn254::Fq>();
+        check_quotients::<crate::bn254::Fq2>();
+        check_quotients::<crate::bls12_381::Fq>();
     }
 
     /// The witnessed multiplication, with the witnesses of the host side (64-bit hosts)

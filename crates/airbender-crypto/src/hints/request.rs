@@ -78,11 +78,24 @@ pub enum FieldHintOp {
     /// nothing more), then the coordinates of the product (`Fq` each) and the four coefficients
     /// (`i128`, 4 little-endian words each, the same words on every target)
     Bn254G1MulWitness = 16,
+    /// The committed accumulators of the checked Miller loop of the KZG pairs
+    /// (`randomized_field_arithmetic::bls12_381`): a `KzgLoopRequest` in; the accumulators out,
+    /// twelve `Fq` each, by the power of `w`. The request holds addresses: for a querier in the
+    /// oracle's process.
+    Bls12381KzgLoopAccumulators = 17,
+    /// The combined quotient of that loop for the challenge of the request: a `KzgLoopRequest`
+    /// in; the coefficients of the quotient (`Fq`) out, the constant one first
+    Bls12381KzgLoopQuotient = 18,
+    /// As [`Self::Bls12381KzgLoopAccumulators`], for the normalized bn254 Miller loop of a chunk
+    /// of pairs (`randomized_field_arithmetic::bn254`): a `LoopRequest` in
+    Bn254LoopAccumulators = 19,
+    /// As [`Self::Bls12381KzgLoopQuotient`], for that loop
+    Bn254LoopQuotient = 20,
 }
 
 impl FieldHintOp {
     pub fn parse_u32(value: u32) -> Option<Self> {
-        const ALL: [FieldHintOp; 17] = [
+        const ALL: [FieldHintOp; 21] = [
             FieldHintOp::Secp256k1BaseFieldSqrt,
             FieldHintOp::Secp256k1BaseFieldInverse,
             FieldHintOp::Secp256k1ScalarFieldInverse,
@@ -100,6 +113,10 @@ impl FieldHintOp {
             FieldHintOp::Secp256k1RecoveryWitness,
             FieldHintOp::Bls12381PairingResidueWitness,
             FieldHintOp::Bn254G1MulWitness,
+            FieldHintOp::Bls12381KzgLoopAccumulators,
+            FieldHintOp::Bls12381KzgLoopQuotient,
+            FieldHintOp::Bn254LoopAccumulators,
+            FieldHintOp::Bn254LoopQuotient,
         ];
         ALL.into_iter().find(|op| *op as u32 == value)
     }

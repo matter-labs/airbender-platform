@@ -1,6 +1,6 @@
-use crate::k256::FieldBytes;
 use cfg_if::cfg_if;
 use core::ops::{AddAssign, MulAssign, SubAssign};
+use k256::FieldBytes;
 
 #[cfg(any(target_arch = "riscv32", test, bigint_delegation))]
 mod field_10x26;

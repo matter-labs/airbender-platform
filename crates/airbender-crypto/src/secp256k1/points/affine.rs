@@ -1,6 +1,6 @@
-use crate::k256::{elliptic_curve::subtle::Choice, CompressedPoint, EncodedPoint, FieldBytes};
 use crate::secp256k1::field::{FieldElement, FieldElementConst};
 use crate::secp256k1::hooks::Secp256k1Hooks;
+use k256::{elliptic_curve::subtle::Choice, CompressedPoint, EncodedPoint, FieldBytes};
 
 use super::{jacobian::JacobianConst, AffineStorage, Jacobian};
 
@@ -300,7 +300,7 @@ impl Affine {
     }
 
     pub fn to_encoded_point(self, compress: bool) -> EncodedPoint {
-        use crate::k256::elliptic_curve::subtle::ConditionallySelectable;
+        use k256::elliptic_curve::subtle::ConditionallySelectable;
 
         EncodedPoint::conditional_select(
             &EncodedPoint::from_affine_coordinates(

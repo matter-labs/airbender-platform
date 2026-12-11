@@ -1,17 +1,14 @@
 // `recover` is the recovery on the static context
 #![cfg(feature = "secp256k1-static-context")]
 
-use airbender_crypto::secp256k1::recover;
-use airbender_crypto::{
-    k256::elliptic_curve::{ops::Reduce, rand_core::OsRng},
-    k256::{
-        ecdsa::{hazmat::bits2field, SigningKey},
-        elliptic_curve::group::GroupEncoding,
-        Scalar,
-    },
-    sha3::Keccak256,
-    MiniDigest,
+use airbender_crypto::secp256k1::k256::{
+    self,
+    ecdsa::{hazmat::bits2field, SigningKey},
+    elliptic_curve::{group::GroupEncoding, ops::Reduce, rand_core::OsRng},
+    Scalar,
 };
+use airbender_crypto::secp256k1::recover;
+use airbender_crypto::{sha3::Keccak256, MiniDigest};
 
 use proptest::{
     arbitrary::Mapped,
@@ -62,8 +59,8 @@ fn selftest() {
         let public_key = private_key.verifying_key().as_affine();
 
         let (signature, recovery_id) = private_key.sign_prehash_recoverable(&digest).unwrap();
-        let msg = <Scalar as Reduce<airbender_crypto::k256::U256>>::reduce_bytes(
-            &bits2field::<airbender_crypto::k256::Secp256k1>(&digest)
+        let msg = <Scalar as Reduce<k256::U256>>::reduce_bytes(
+            &bits2field::<k256::Secp256k1>(&digest)
                 .map_err(|_| ())
                 .unwrap(),
         );

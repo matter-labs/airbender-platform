@@ -61,7 +61,7 @@ fn without_allocations(name: &str, action: impl FnOnce() -> i32) {
 
 #[test]
 fn exports_without_an_allocator_use_no_heap() {
-    use crypto::k256::ecdsa::SigningKey;
+    use crypto::secp256k1::k256::ecdsa::SigningKey;
     let bn_p = point(&bn::G1Affine::generator());
     let bls_p = point(&bls::G1Affine::generator());
     let bls_q = point(&bls::G2Affine::generator());

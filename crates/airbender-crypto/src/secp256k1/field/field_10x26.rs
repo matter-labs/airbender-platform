@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 // most of the code in this file comes from https://github.com/RustCrypto/elliptic-curves/blob/master/k256/src/arithmetic/field/field_10x26.rs
 
-use crate::k256::FieldBytes;
+use k256::FieldBytes;
 
 use super::mod_inv32::{ModInfo, Signed30};
 

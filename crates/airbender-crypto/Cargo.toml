@@ -19,7 +19,6 @@ blake2 = { workspace = true }
 sha3 = { workspace = true }
 sha2 = { workspace = true }
 k256 =  { workspace = true, features = ["ecdsa-core", "ecdsa", "arithmetic"] }
-p256 =  { workspace = true, features = ["ecdsa-core", "ecdsa", "arithmetic"] }
 blake2s_u32 = { workspace = true, optional = true }
 ripemd = { workspace = true }
 ruint = { workspace = true }
@@ -52,6 +51,8 @@ num-traits = { workspace = true }
 # ark-bls12-381 = { path = "../../git_copies/algebra/curves/bls12_381", default-features = false, features = ["curve", "scalar_field"] }
 
 [dev-dependencies]
+# The reference of the P-256 tests: no code of the crate uses it
+p256 = { workspace = true, features = ["ecdsa-core", "ecdsa", "arithmetic"] }
 # The software implementation of the evaluator under `blake2s::path_hasher`, for its tests on
 # targets without `blake_delegation`
 blake2s_u32 = { workspace = true }
@@ -125,6 +126,14 @@ binbender_guest = []
 # Keccak-256 of the RV64 Binbender guest (`sha3::rv64`): the sponge around a Keccak-f[1600] in RV64
 # assembly today, and the place of the keccak delegation of that machine once it has one.
 binbender_keccak_delegation = ["binbender_guest"]
+# The permutation under that sponge through Binbender's `call.keccak` (custom-2, the Keccak table
+# call) in place of the RV64 assembly.
+keccak_call = ["binbender_keccak_delegation"]
+# The carry-flag instructions of that machine (`ADDS`, `ADDC`, `SUBS`, `SUBC`, custom-1) under
+# the limb arithmetic of the 64-bit fields (`limb_carry`): the sums and differences of `lazy_fp`
+# and of the base fields, the limb products and Montgomery reductions in assembly, and the
+# secp256k1 field. Without it that arithmetic is portable Rust.
+binbender_carry_ops = ["binbender_guest"]
 blake2s_tests = []
 secp256k1-static-context = []
 # Experimental: evmone-like structure of the ecrecover's multi-scalar multiplication (fixed windows for G,
@@ -134,3 +143,10 @@ secp256k1-shamir-msm = []
 alloc = []
 sha3_tests = []
 testing = []
+# Miller loops checked as one polynomial identity over the base field at a random point
+# (`randomized_field_arithmetic`): for 64-bit targets without `bigint_delegation`, with an oracle
+# in the querier's process
+randomized_field_arithmetic = ["hinted_operations"]
+# The transcript of those checks hashed with Keccak-256 on any target: for a native run that
+# records the advice of an RV64 Binbender guest, which hashes with its accelerated Keccak
+randomized_field_arithmetic_keccak = ["randomized_field_arithmetic"]

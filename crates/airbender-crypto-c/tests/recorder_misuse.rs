@@ -109,7 +109,7 @@ fn failing_calls_record_nothing_and_keep_the_recording_usable() {
 /// Threads that record at once each get the tape of their own calls, recorded alone
 #[test]
 fn concurrent_recordings_are_independent() {
-    use airbender_crypto::k256::ecdsa::SigningKey;
+    use airbender_crypto::secp256k1::k256::ecdsa::SigningKey;
     let recover = |n: u8| {
         let key = SigningKey::from_bytes(&[n + 1; 32].into()).unwrap();
         let msg = Bytes { data: [n; 32] };

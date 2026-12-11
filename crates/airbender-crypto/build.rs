@@ -29,7 +29,13 @@
 //! - `cfg(binbender_keccak_delegation)`: the `binbender_keccak_delegation` feature on
 //!   `riscv64`. Keccak-256 is the sponge of the RV64 Binbender guest (`sha3::rv64`).
 //!
-//! Either cfg implies `riscv64`: this script sets them for that target only, and on any other
+//! - `cfg(binbender_carry_ops)`: the `binbender_carry_ops` feature on `riscv64`. The limb
+//!   arithmetic of the 64-bit fields takes that machine's carry-flag instructions (`ADDS`,
+//!   `ADDC`, `SUBS`, `SUBC`: an add or a subtract with carry is one instruction) and the
+//!   routines built on them (`limb_carry`). Without it the same code is portable Rust, on
+//!   `riscv64` too.
+//!
+//! Each of these cfgs implies `riscv64`: this script sets them for that target only, and on any other
 //! one the features are a compile error (`lib.rs`, which tests the features themselves for
 //! that). They exclude the delegations of the Airbender machine.
 //!
@@ -75,6 +81,7 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(blake_delegation)");
     println!("cargo::rustc-check-cfg=cfg(binbender_guest)");
     println!("cargo::rustc-check-cfg=cfg(binbender_keccak_delegation)");
+    println!("cargo::rustc-check-cfg=cfg(binbender_carry_ops)");
     println!("cargo::rustc-check-cfg=cfg(secp256k1_field_4x64)");
     println!("cargo::rustc-check-cfg=cfg(secp256k1_weak_field)");
     println!("cargo::rustc-check-cfg=cfg(fp_lazy_reduction)");
@@ -108,6 +115,9 @@ fn main() {
         }
         if feature("BINBENDER_KECCAK_DELEGATION") {
             println!("cargo::rustc-cfg=binbender_keccak_delegation");
+        }
+        if feature("BINBENDER_CARRY_OPS") {
+            println!("cargo::rustc-cfg=binbender_carry_ops");
         }
     }
     let pointer_width =

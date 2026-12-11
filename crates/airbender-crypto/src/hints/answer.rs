@@ -44,7 +44,7 @@ impl HintAnswer for bool {
         oracle: &mut O,
         dst: &'a mut MaybeUninit<Self>,
     ) -> Result<&'a mut Self, O::Error> {
-        Ok(dst.write(oracle.read_word()? != 0))
+        Ok(dst.write(oracle.read_flag()?))
     }
 
     #[cfg(any(feature = "oracle_implementations", test))]

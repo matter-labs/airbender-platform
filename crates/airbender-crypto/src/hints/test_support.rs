@@ -157,8 +157,8 @@ pub(crate) fn packed_tape_oracle(
 
 #[cfg(target_pointer_width = "64")]
 pub(crate) use self::in_process::{
-    lying_oracle, lying_oracle_last_word, non_identity_claiming_oracle, GuestMemory,
-    InProcessMemoryOracle, TestMemorySource,
+    lying_oracle, lying_oracle_last_word, non_identity_claiming_oracle, tampering_oracle,
+    GuestMemory, InProcessMemoryOracle, TestMemorySource,
 };
 
 /// The doubles that answer in process, with the host side (64-bit hosts only)
@@ -317,6 +317,27 @@ mod in_process {
                     // an answer that is only its flag (no witness) has the flag flipped
                     let index = index.min(words.len() - 1);
                     words[index] ^= 1;
+                }
+                words
+            },
+        )
+    }
+
+    /// An oracle that answers the queries of `ops` with what `tamper` makes of the honest words
+    /// (it is given the op and the request's operand address too), and the others honestly
+    pub(crate) fn tampering_oracle<'a>(
+        ops: &[FieldHintOp],
+        mut tamper: impl FnMut(FieldHintOp, usize, &mut Vec<u32>) + 'a,
+    ) -> InProcessMemoryOracle<impl FnMut(u32, usize, &dyn QuerierMemory) -> Vec<u32> + 'a> {
+        let ops = ops.to_vec();
+        InProcessMemoryOracle::new(
+            move |query_id: u32, input_word: usize, memory: &dyn QuerierMemory| {
+                let (op, operand, _) = read_field_hint_request(memory, input_word).unwrap();
+                let op = FieldHintOp::parse_u32(op).unwrap();
+                // SAFETY: the handler runs during the query, while its request is live
+                let mut words = unsafe { native_answer(query_id, input_word, memory) };
+                if ops.contains(&op) {
+                    tamper(op, operand as usize, &mut words);
                 }
                 words
             },

@@ -1,14 +1,14 @@
 use airbender_crypto::{
-    p256::{
-        ecdsa::{
-            signature::hazmat::{PrehashSigner, PrehashVerifier},
-            Signature, SigningKey, VerifyingKey,
-        },
-        elliptic_curve::{rand_core::OsRng, sec1::ToEncodedPoint},
-    },
     secp256r1::{verify, Secp256r1Err},
     sha3::Keccak256,
     MiniDigest,
+};
+use p256::{
+    ecdsa::{
+        signature::hazmat::{PrehashSigner, PrehashVerifier},
+        Signature, SigningKey, VerifyingKey,
+    },
+    elliptic_curve::{rand_core::OsRng, sec1::ToEncodedPoint},
 };
 use proptest::prelude::*;
 

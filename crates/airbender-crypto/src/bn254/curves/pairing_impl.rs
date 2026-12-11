@@ -269,8 +269,8 @@ impl Bn254 {
 /// [`Bn254::multi_miller_loop_normalized`] are evaluated at it: `x / y` and `1 / y`
 #[derive(Clone, Copy, Debug)]
 pub struct G1Evaluation {
-    x_over_y: Fq,
-    y_inverse: Fq,
+    pub(crate) x_over_y: Fq,
+    pub(crate) y_inverse: Fq,
 }
 
 impl G1Evaluation {

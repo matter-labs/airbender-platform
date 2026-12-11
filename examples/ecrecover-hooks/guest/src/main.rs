@@ -1,13 +1,13 @@
 #![no_std]
 #![no_main]
 
-use airbender::crypto::k256::{
+use airbender::crypto::secp256k1::field::FieldElement;
+use airbender::crypto::secp256k1::hooks::Secp256k1Hooks;
+use airbender::crypto::secp256k1::k256::{
     ecdsa::{hazmat::bits2field, RecoveryId, Signature},
     elliptic_curve::ops::Reduce,
     Scalar, Secp256k1, U256,
 };
-use airbender::crypto::secp256k1::field::FieldElement;
-use airbender::crypto::secp256k1::hooks::Secp256k1Hooks;
 use airbender::crypto::secp256k1::recover_with_hooks;
 use airbender::crypto::secp256k1::scalars;
 use airbender::guest::read;
@@ -90,7 +90,7 @@ impl Secp256k1Hooks for PrecomputedHintHooks {
     }
 
     fn scalar_invert_and_assign(&mut self, scalar: &mut scalars::Scalar) {
-        use airbender::crypto::k256::elliptic_curve::scalar::FromUintUnchecked;
+        use airbender::crypto::secp256k1::k256::elliptic_curve::scalar::FromUintUnchecked;
 
         let val = U256::from_be_slice(&self.scalar_inv_hint);
         let candidate = scalars::Scalar::from_k256_scalar(Scalar::from_uint_unchecked(val));

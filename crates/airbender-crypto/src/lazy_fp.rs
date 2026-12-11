@@ -31,7 +31,7 @@
 //!   `p R`, by one conditional `-p` or `+p` on the high half ([`Wide::add_mod`],
 //!   [`Wide::sub_mod`]). A multiple of `p R` is a multiple of `p`, so the class modulo `p` is
 //!   that of the integer sum.
-//! - Inside [`fp2_product`] the Karatsuba sums `a0 + a1` and `b0 + b1` are plain, below
+//! - Inside [`fp2_product_into`] the Karatsuba sums `a0 + a1` and `b0 + b1` are plain, below
 //!   `4 p < R`; their product is below `16 p² < R²`, so it fits; and the difference
 //!   `(a0 + a1)(b0 + b1) - a0 b0 - a1 b1` is the integer `a0 b1 + a1 b0`, below `8 p² < 2 p R`:
 //!   no borrow, and one conditional `-p R`, needed only if `8 p >= R` (`Params::fold`), brings
@@ -40,28 +40,14 @@
 // The limb loops carry along several arrays at once: indices say that plainer than iterators
 #![allow(clippy::needless_range_loop)]
 
+use core::mem::MaybeUninit;
+
 /// `a * b + c + d`: the low and the high words. It does not overflow:
 /// `(2^64 - 1)² + 2 (2^64 - 1) = 2^128 - 1`.
 #[inline(always)]
 fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let wide = a as u128 * b as u128 + c as u128 + d as u128;
     (wide as u64, (wide >> 64) as u64)
-}
-
-/// `a + b + carry`
-#[inline(always)]
-fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
-    let (sum, first) = a.overflowing_add(b);
-    let (sum, second) = sum.overflowing_add(carry as u64);
-    (sum, first | second)
-}
-
-/// `a - b - borrow`
-#[inline(always)]
-fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
-    let (difference, first) = a.overflowing_sub(b);
-    let (difference, second) = difference.overflowing_sub(borrow as u64);
-    (difference, first | second)
 }
 
 /// The modulus of a base field and what its reductions take
@@ -96,48 +82,59 @@ impl<const N: usize> Params<N> {
 /// `a + b`, not reduced: for operands below `2 p` it is below `4 p < R`
 #[inline(always)]
 fn add_narrow<const N: usize>(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
-    let mut sum = [0u64; N];
-    let mut carry = false;
-    for i in 0..N {
-        (sum[i], carry) = adc(a[i], b[i], carry);
-    }
-    debug_assert!(!carry);
-    sum
+    crate::limb_carry::add_exact(*a, b)
 }
 
 /// `a - b` for `a >= b`
 #[inline(always)]
 fn sub_narrow<const N: usize>(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
-    let mut difference = [0u64; N];
-    let mut borrow = false;
-    for i in 0..N {
-        (difference[i], borrow) = sbb(a[i], b[i], borrow);
-    }
-    debug_assert!(!borrow);
-    difference
+    crate::limb_carry::sub_exact(*a, b)
 }
 
 /// `a - b mod p`, canonical, for canonical operands
 #[inline(always)]
 pub(crate) fn sub_mod<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
-    let mut difference = [0u64; N];
-    let mut borrow = false;
-    for i in 0..N {
-        (difference[i], borrow) = sbb(a[i], b[i], borrow);
-    }
+    let (difference, borrow) = crate::limb_carry::sub(*a, b);
     if borrow {
         // the difference plus `R` is here: plus `p` it wraps into `(0, p)`
-        let mut carry = false;
-        for i in 0..N {
-            (difference[i], carry) = adc(difference[i], params.p[i], carry);
-        }
-        debug_assert!(carry);
+        crate::limb_carry::add_wrapping(difference, &params.p)
+    } else {
+        difference
     }
-    difference
+}
+
+/// `a + b mod p`, canonical, for canonical operands
+#[cfg(any(binbender_carry_ops, feature = "randomized_field_arithmetic", test))]
+#[inline(always)]
+pub(crate) fn add_mod<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
+    // below `2 p < R`
+    let sum = add_narrow(a, b);
+    let (reduced, borrow) = crate::limb_carry::sub(sum, &params.p);
+    if borrow {
+        sum
+    } else {
+        reduced
+    }
+}
+
+/// `-a mod p`, canonical, for a canonical operand
+#[cfg(any(binbender_carry_ops, test))]
+#[inline(always)]
+pub(crate) fn neg_mod<const N: usize>(a: &[u64; N], params: &Params<N>) -> [u64; N] {
+    let mut any = 0;
+    for i in 0..N {
+        any |= a[i];
+    }
+    if any == 0 {
+        *a
+    } else {
+        sub_narrow(&params.p, a)
+    }
 }
 
 /// A double-width integer, `lo + hi R`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub(crate) struct Wide<const N: usize> {
     lo: [u64; N],
     hi: [u64; N],
@@ -145,8 +142,35 @@ pub(crate) struct Wide<const N: usize> {
 
 impl<const N: usize> Wide<N> {
     /// `a b`
+    #[cfg(test)]
     #[inline(always)]
     fn product(a: &[u64; N], b: &[u64; N]) -> Self {
+        *Self::product_into(&mut MaybeUninit::uninit(), a, b)
+    }
+
+    /// `a b`, written to `dst`. The products are built where they are used: a double-width
+    /// value returned by value is copied to its place (for 6 limbs a `memcpy` call on the RV64
+    /// guest, 60 rows).
+    #[inline(always)]
+    pub(crate) fn product_into<'a>(
+        dst: &'a mut MaybeUninit<Self>,
+        a: &[u64; N],
+        b: &[u64; N],
+    ) -> &'a mut Self {
+        #[cfg(binbender_carry_ops)]
+        if N == 4 || N == 6 {
+            let product = if N == 4 {
+                crate::limb_carry::bp_limb_product4
+            } else {
+                crate::limb_carry::bp_limb_product6
+            };
+            // SAFETY: Wide is two contiguous N-limb arrays. The matching
+            // fixed-width routine writes all 2N limbs before they are read.
+            unsafe {
+                product(dst.as_mut_ptr().cast(), a.as_ptr(), b.as_ptr());
+                return dst.assume_init_mut();
+            }
+        }
         let mut lo = [0u64; N];
         let mut hi = [0u64; N];
         for i in 0..N {
@@ -161,43 +185,49 @@ impl<const N: usize> Wide<N> {
             }
             hi[i] = carry;
         }
-        Self { lo, hi }
+        dst.write(Self { lo, hi })
     }
 
     /// `self += other` as integers, which must not overflow
     #[inline(always)]
-    fn add(&mut self, other: &Self) {
-        let mut carry = false;
-        for i in 0..N {
-            (self.lo[i], carry) = adc(self.lo[i], other.lo[i], carry);
+    pub(crate) fn add(&mut self, other: &Self) {
+        // SAFETY: a `Wide` is `2 N` contiguous limbs (`repr(C)`, two arrays of `N`)
+        unsafe {
+            crate::limb_carry::add_wide::<N>(
+                core::ptr::from_mut(self).cast(),
+                core::ptr::from_ref(other).cast(),
+            )
         }
-        for i in 0..N {
-            (self.hi[i], carry) = adc(self.hi[i], other.hi[i], carry);
-        }
-        debug_assert!(!carry);
     }
 
     /// `self -= other` modulo `R²`: returns whether it borrowed
     #[inline(always)]
     fn sub(&mut self, other: &Self) -> bool {
-        let mut borrow = false;
-        for i in 0..N {
-            (self.lo[i], borrow) = sbb(self.lo[i], other.lo[i], borrow);
+        // SAFETY: a `Wide` is `2 N` contiguous limbs (`repr(C)`, two arrays of `N`)
+        unsafe {
+            crate::limb_carry::sub_wide::<N>(
+                core::ptr::from_mut(self).cast(),
+                core::ptr::from_ref(other).cast(),
+            )
         }
-        for i in 0..N {
-            (self.hi[i], borrow) = sbb(self.hi[i], other.hi[i], borrow);
+    }
+
+    /// `self -= other` as integers, for `self >= other`
+    #[inline(always)]
+    fn sub_exact(&mut self, other: &Self) {
+        // SAFETY: as in `sub`
+        unsafe {
+            crate::limb_carry::sub_wide_exact::<N>(
+                core::ptr::from_mut(self).cast(),
+                core::ptr::from_ref(other).cast(),
+            )
         }
-        borrow
     }
 
     /// `self -= p R` if that is not negative: a value below `2 p R` comes below `p R`
     #[inline(always)]
     fn fold(&mut self, p: &[u64; N]) {
-        let mut folded = [0u64; N];
-        let mut borrow = false;
-        for i in 0..N {
-            (folded[i], borrow) = sbb(self.hi[i], p[i], borrow);
-        }
+        let (folded, borrow) = crate::limb_carry::sub(self.hi, p);
         if !borrow {
             self.hi = folded;
         }
@@ -216,18 +246,35 @@ impl<const N: usize> Wide<N> {
     pub(crate) fn sub_mod(&mut self, other: &Self, params: &Params<N>) {
         if self.sub(other) {
             // the difference plus `R²` is here: plus `p R` it wraps into `(0, p R)`
-            let mut carry = false;
-            for i in 0..N {
-                (self.hi[i], carry) = adc(self.hi[i], params.p[i], carry);
-            }
-            debug_assert!(carry);
+            self.hi = crate::limb_carry::add_wrapping(self.hi, &params.p);
         }
     }
 
     /// `self / R mod p`, canonical, for a value below `p R` (the Montgomery reduction)
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn reduce(mut self, params: &Params<N>) -> [u64; N] {
+        self.reduce_in_place(params)
+    }
+
+    /// `self / R mod p`, canonical, for a value below `p R` (the Montgomery reduction), on
+    /// the value where it is: it is left unspecified
+    #[inline(always)]
+    pub(crate) fn reduce_in_place(&mut self, params: &Params<N>) -> [u64; N] {
         let p = &params.p;
+        #[cfg(binbender_carry_ops)]
+        if N == 4 || N == 6 {
+            let reduce = if N == 4 {
+                crate::limb_carry::bp_limb_reduce4
+            } else {
+                crate::limb_carry::bp_limb_reduce6
+            };
+            // SAFETY: this exclusive pointer spans both N-limb arrays of
+            // Wide. The routine writes the reduced high half in place.
+            unsafe { reduce(core::ptr::from_mut(self).cast(), p.as_ptr(), params.inv) };
+            let (reduced, borrow) = crate::limb_carry::sub(self.hi, p);
+            return if borrow { self.hi } else { reduced };
+        }
         // the carry out of the limb that the previous round ended in
         let mut top = false;
         for i in 0..N {
@@ -249,11 +296,7 @@ impl<const N: usize> Wide<N> {
         }
         // `(self + m p) / R < p + p R / R = 2 p < R`: it is the high half, and nothing above
         debug_assert!(!top);
-        let mut reduced = [0u64; N];
-        let mut borrow = false;
-        for i in 0..N {
-            (reduced[i], borrow) = sbb(self.hi[i], p[i], borrow);
-        }
+        let (reduced, borrow) = crate::limb_carry::sub(self.hi, p);
         if borrow {
             self.hi
         } else {
@@ -265,18 +308,14 @@ impl<const N: usize> Wide<N> {
 /// `a b / R mod p`, canonical, for operands below `2 p`: the Montgomery product
 #[inline(always)]
 pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
-    Wide::product(a, b).reduce(params)
+    Wide::product_into(&mut MaybeUninit::uninit(), a, b).reduce_in_place(params)
 }
 
 /// Whether `a` is below `p`
 #[cfg(any(feature = "hinted_operations", test))]
 #[inline(always)]
 pub(crate) fn is_canonical<const N: usize>(a: &[u64; N], params: &Params<N>) -> bool {
-    let mut borrow = false;
-    for i in 0..N {
-        (_, borrow) = sbb(a[i], params.p[i], borrow);
-    }
-    borrow
+    crate::limb_carry::sub(*a, &params.p).1
 }
 
 /// The limbs of the two components of an `Fp2` element
@@ -303,44 +342,88 @@ impl<const N: usize> Wide2<N> {
     }
 
     /// The components reduced
+    #[cfg(test)]
+    pub(crate) fn reduce(mut self, params: &Params<N>) -> [[u64; N]; 2] {
+        self.reduce_in_place(params)
+    }
+
+    /// The components reduced, on the element where it is: it is left unspecified
     #[inline(always)]
-    pub(crate) fn reduce(self, params: &Params<N>) -> [[u64; N]; 2] {
-        [self.c0.reduce(params), self.c1.reduce(params)]
+    pub(crate) fn reduce_in_place(&mut self, params: &Params<N>) -> [[u64; N]; 2] {
+        [
+            self.c0.reduce_in_place(params),
+            self.c1.reduce_in_place(params),
+        ]
+    }
+
+    /// The places of the two components of an element that is not written yet
+    #[inline(always)]
+    fn parts(dst: &mut MaybeUninit<Self>) -> [&mut MaybeUninit<Wide<N>>; 2] {
+        let dst = dst.as_mut_ptr();
+        // SAFETY: the two fields are in bounds of `dst`, disjoint, and borrowed with it;
+        // `MaybeUninit<Wide<N>>` has the layout of `Wide<N>` and takes any content
+        unsafe {
+            [
+                &mut *(&raw mut (*dst).c0).cast(),
+                &mut *(&raw mut (*dst).c1).cast(),
+            ]
+        }
     }
 }
 
-/// `a b` in `Fp2`, for components below `2 p`: three base products (Karatsuba), no reduction
+/// The three elements of `w`
+///
+/// # Safety
+/// Each of them must have been written.
 #[inline(always)]
-pub(crate) fn fp2_product<const N: usize>(
+unsafe fn assume_init3<T>(w: &mut [MaybeUninit<T>; 3]) -> &mut [T; 3] {
+    // SAFETY: an array of `MaybeUninit<T>` has the layout of an array of `T`, and the caller
+    // has written every element
+    unsafe { &mut *core::ptr::from_mut(w).cast() }
+}
+
+/// `a b` in `Fp2`, for components below `2 p`: three base products (Karatsuba), no reduction.
+/// Written to `dst`, as [`Wide::product_into`].
+#[inline(always)]
+pub(crate) fn fp2_product_into<'a, const N: usize>(
+    dst: &'a mut MaybeUninit<Wide2<N>>,
     a: Fp2Limbs<N>,
     b: Fp2Limbs<N>,
     params: &Params<N>,
-) -> Wide2<N> {
-    let v0 = Wide::product(a[0], b[0]);
-    let v1 = Wide::product(a[1], b[1]);
+) -> &'a mut Wide2<N> {
+    let [c0, c1] = Wide2::parts(dst);
+    // `a0 b0` is built where it becomes `c0`
+    let c0 = Wide::product_into(c0, a[0], b[0]);
+    let c1 = Wide::product_into(c1, &add_narrow(a[0], a[1]), &add_narrow(b[0], b[1]));
+    let mut v1 = MaybeUninit::uninit();
+    let v1 = Wide::product_into(&mut v1, a[1], b[1]);
     // a0 b1 + a1 b0 = (a0 + a1)(b0 + b1) - a0 b0 - a1 b1, as integers
-    let mut c1 = Wide::product(&add_narrow(a[0], a[1]), &add_narrow(b[0], b[1]));
-    let borrow = c1.sub(&v0) | c1.sub(&v1);
-    debug_assert!(!borrow);
+    c1.sub_exact(c0);
+    c1.sub_exact(v1);
     if params.fold {
         c1.fold(&params.p);
     }
     // a0 b0 - a1 b1
-    let mut c0 = v0;
-    c0.sub_mod(&v1, params);
-    Wide2 { c0, c1 }
+    c0.sub_mod(v1, params);
+    // SAFETY: both components were written by their products
+    unsafe { dst.assume_init_mut() }
 }
 
 /// `a²` in `Fp2`, for canonical components: two base products, `(a0 + a1)(a0 - a1)` and
 /// `(2 a0) a1`, no reduction. Their factors are plain sums below `2 p`, the difference as
-/// `a0 + (p - a1)`, so the products are below `4 p² < p R`.
+/// `a0 + (p - a1)`, so the products are below `4 p² < p R`. Written to `dst`.
 #[inline(always)]
-pub(crate) fn fp2_square<const N: usize>(a: Fp2Limbs<N>, params: &Params<N>) -> Wide2<N> {
+pub(crate) fn fp2_square_into<'a, const N: usize>(
+    dst: &'a mut MaybeUninit<Wide2<N>>,
+    a: Fp2Limbs<N>,
+    params: &Params<N>,
+) -> &'a mut Wide2<N> {
     let difference = add_narrow(a[0], &sub_narrow(&params.p, a[1]));
-    Wide2 {
-        c0: Wide::product(&add_narrow(a[0], a[1]), &difference),
-        c1: Wide::product(&add_narrow(a[0], a[0]), a[1]),
-    }
+    let [c0, c1] = Wide2::parts(dst);
+    Wide::product_into(c0, &add_narrow(a[0], a[1]), &difference);
+    Wide::product_into(c1, &add_narrow(a[0], a[0]), a[1]);
+    // SAFETY: both components were written by their products
+    unsafe { dst.assume_init_mut() }
 }
 
 /// The plain sums of the components of `a` and `b`, which are canonical: below `2 p`
@@ -349,16 +432,17 @@ fn fp2_sum<const N: usize>(a: Fp2Limbs<N>, b: Fp2Limbs<N>) -> [[u64; N]; 2] {
     [add_narrow(a[0], b[0]), add_narrow(a[1], b[1])]
 }
 
-/// `(a + a')(b + b')` in `Fp2`, for canonical components
+/// `(a + a')(b + b')` in `Fp2`, for canonical components, written to `dst`
 #[inline(always)]
-fn fp2_product_of_sums<const N: usize>(
+fn fp2_product_of_sums<'a, const N: usize>(
+    dst: &'a mut MaybeUninit<Wide2<N>>,
     a: [Fp2Limbs<N>; 2],
     b: [Fp2Limbs<N>; 2],
     params: &Params<N>,
-) -> Wide2<N> {
+) -> &'a mut Wide2<N> {
     let s = fp2_sum(a[0], a[1]);
     let t = fp2_sum(b[0], b[1]);
-    fp2_product([&s[0], &s[1]], [&t[0], &t[1]], params)
+    fp2_product_into(dst, [&s[0], &s[1]], [&t[0], &t[1]], params)
 }
 
 /// `w *= ξ` for `ξ = 1 + u`, the non-residue of the cubic extension `Fp6 = Fp2[v] / (v³ - ξ)`
@@ -371,93 +455,149 @@ fn mul_by_xi<const N: usize>(w: &mut Wide2<N>, params: &Params<N>) {
 }
 
 /// `a b` in `Fp6` with `ξ = 1 + u` (Karatsuba), for canonical components: 18 base products, no
-/// reduction
+/// reduction. Written to `dst`, each coefficient where it is returned.
 #[inline(always)]
-pub(crate) fn fp6_product<const N: usize>(
+pub(crate) fn fp6_product_into<'a, const N: usize>(
+    dst: &'a mut [MaybeUninit<Wide2<N>>; 3],
     a: [Fp2Limbs<N>; 3],
     b: [Fp2Limbs<N>; 3],
     params: &Params<N>,
-) -> [Wide2<N>; 3] {
-    let ad = fp2_product(a[0], b[0], params);
-    let be = fp2_product(a[1], b[1], params);
-    let cf = fp2_product(a[2], b[2], params);
+) -> &'a mut [Wide2<N>; 3] {
+    let [x, cf, c2] = &mut *dst;
+    let (mut ad, mut be, mut y) = (
+        MaybeUninit::uninit(),
+        MaybeUninit::uninit(),
+        MaybeUninit::uninit(),
+    );
+    let ad = fp2_product_into(&mut ad, a[0], b[0], params);
+    let be = fp2_product_into(&mut be, a[1], b[1], params);
+    let cf = fp2_product_into(cf, a[2], b[2], params);
     // x = (a1 + a2)(b1 + b2) - be - cf
-    let mut x = fp2_product_of_sums([a[1], a[2]], [b[1], b[2]], params);
-    x.sub_mod(&be, params);
-    x.sub_mod(&cf, params);
+    let x = fp2_product_of_sums(x, [a[1], a[2]], [b[1], b[2]], params);
+    x.sub_mod(be, params);
+    x.sub_mod(cf, params);
     // y = (a0 + a1)(b0 + b1) - ad - be
-    let mut y = fp2_product_of_sums([a[0], a[1]], [b[0], b[1]], params);
-    y.sub_mod(&ad, params);
-    y.sub_mod(&be, params);
+    let y = fp2_product_of_sums(&mut y, [a[0], a[1]], [b[0], b[1]], params);
+    y.sub_mod(ad, params);
+    y.sub_mod(be, params);
     // c2 = (a0 + a2)(b0 + b2) - ad + be - cf
-    let mut c2 = fp2_product_of_sums([a[0], a[2]], [b[0], b[2]], params);
-    c2.sub_mod(&ad, params);
-    c2.add_mod(&be, params);
-    c2.sub_mod(&cf, params);
+    let c2 = fp2_product_of_sums(c2, [a[0], a[2]], [b[0], b[2]], params);
+    c2.sub_mod(ad, params);
+    c2.add_mod(be, params);
+    c2.sub_mod(cf, params);
     // c0 = ad + ξ x
-    mul_by_xi(&mut x, params);
-    x.add_mod(&ad, params);
-    // c1 = y + ξ cf
-    let mut c1 = cf;
-    mul_by_xi(&mut c1, params);
-    c1.add_mod(&y, params);
-    [x, c1, c2]
+    mul_by_xi(x, params);
+    x.add_mod(ad, params);
+    // c1 = y + ξ cf, in place of `cf`, which nothing reads after this
+    mul_by_xi(cf, params);
+    cf.add_mod(y, params);
+    // SAFETY: `x`, `cf` and `c2` were written by their products
+    unsafe { assume_init3(dst) }
 }
 
 /// `a (c0 + c1 v)` in `Fp6` with `ξ = 1 + u`, for canonical components: 15 base products, no
-/// reduction
+/// reduction. Written to `dst`.
 #[inline(always)]
-pub(crate) fn fp6_product_by_01<const N: usize>(
+pub(crate) fn fp6_product_by_01_into<'a, const N: usize>(
+    dst: &'a mut [MaybeUninit<Wide2<N>>; 3],
     a: [Fp2Limbs<N>; 3],
     c0: Fp2Limbs<N>,
     c1: Fp2Limbs<N>,
     params: &Params<N>,
-) -> [Wide2<N>; 3] {
-    let a_a = fp2_product(a[0], c0, params);
-    let b_b = fp2_product(a[1], c1, params);
+) -> &'a mut [Wide2<N>; 3] {
+    let [t1, t2, t3] = &mut *dst;
+    let (mut a_a, mut b_b) = (MaybeUninit::uninit(), MaybeUninit::uninit());
+    let a_a = fp2_product_into(&mut a_a, a[0], c0, params);
+    let b_b = fp2_product_into(&mut b_b, a[1], c1, params);
     // t1 = ξ (c1 (a1 + a2) - b_b) + a_a
     let s = fp2_sum(a[1], a[2]);
-    let mut t1 = fp2_product([&s[0], &s[1]], c1, params);
-    t1.sub_mod(&b_b, params);
-    mul_by_xi(&mut t1, params);
-    t1.add_mod(&a_a, params);
+    let t1 = fp2_product_into(t1, [&s[0], &s[1]], c1, params);
+    t1.sub_mod(b_b, params);
+    mul_by_xi(t1, params);
+    t1.add_mod(a_a, params);
     // t3 = c0 (a0 + a2) - a_a + b_b
     let s = fp2_sum(a[0], a[2]);
-    let mut t3 = fp2_product([&s[0], &s[1]], c0, params);
-    t3.sub_mod(&a_a, params);
-    t3.add_mod(&b_b, params);
+    let t3 = fp2_product_into(t3, [&s[0], &s[1]], c0, params);
+    t3.sub_mod(a_a, params);
+    t3.add_mod(b_b, params);
     // t2 = (c0 + c1)(a0 + a1) - a_a - b_b
-    let mut t2 = fp2_product_of_sums([a[0], a[1]], [c0, c1], params);
-    t2.sub_mod(&a_a, params);
-    t2.sub_mod(&b_b, params);
-    [t1, t2, t3]
+    let t2 = fp2_product_of_sums(t2, [a[0], a[1]], [c0, c1], params);
+    t2.sub_mod(a_a, params);
+    t2.sub_mod(b_b, params);
+    // SAFETY: `t1`, `t2` and `t3` were written by their products
+    unsafe { assume_init3(dst) }
 }
 
 /// `a (c1 v)` in `Fp6` with `ξ = 1 + u`: `(ξ a2 c1, a0 c1, a1 c1)`, 9 base products, no
-/// reduction
+/// reduction. Written to `dst`.
 #[inline(always)]
-pub(crate) fn fp6_product_by_1<const N: usize>(
+pub(crate) fn fp6_product_by_1_into<'a, const N: usize>(
+    dst: &'a mut [MaybeUninit<Wide2<N>>; 3],
     a: [Fp2Limbs<N>; 3],
     c1: Fp2Limbs<N>,
     params: &Params<N>,
-) -> [Wide2<N>; 3] {
-    let mut t = fp2_product(a[2], c1, params);
-    mul_by_xi(&mut t, params);
-    [
-        t,
-        fp2_product(a[0], c1, params),
-        fp2_product(a[1], c1, params),
-    ]
+) -> &'a mut [Wide2<N>; 3] {
+    let [t0, t1, t2] = &mut *dst;
+    let t0 = fp2_product_into(t0, a[2], c1, params);
+    mul_by_xi(t0, params);
+    fp2_product_into(t1, a[0], c1, params);
+    fp2_product_into(t2, a[1], c1, params);
+    // SAFETY: all three were written by their products
+    unsafe { assume_init3(dst) }
+}
+
+/// The products returned by value, as the tests take them
+#[cfg(test)]
+mod by_value {
+    use super::*;
+
+    pub(crate) fn fp2_product<const N: usize>(
+        a: Fp2Limbs<N>,
+        b: Fp2Limbs<N>,
+        params: &Params<N>,
+    ) -> Wide2<N> {
+        *fp2_product_into(&mut MaybeUninit::uninit(), a, b, params)
+    }
+
+    pub(crate) fn fp2_square<const N: usize>(a: Fp2Limbs<N>, params: &Params<N>) -> Wide2<N> {
+        *fp2_square_into(&mut MaybeUninit::uninit(), a, params)
+    }
+
+    pub(crate) fn fp6_product<const N: usize>(
+        a: [Fp2Limbs<N>; 3],
+        b: [Fp2Limbs<N>; 3],
+        params: &Params<N>,
+    ) -> [Wide2<N>; 3] {
+        *fp6_product_into(&mut [const { MaybeUninit::uninit() }; 3], a, b, params)
+    }
+
+    pub(crate) fn fp6_product_by_01<const N: usize>(
+        a: [Fp2Limbs<N>; 3],
+        c0: Fp2Limbs<N>,
+        c1: Fp2Limbs<N>,
+        params: &Params<N>,
+    ) -> [Wide2<N>; 3] {
+        *fp6_product_by_01_into(&mut [const { MaybeUninit::uninit() }; 3], a, c0, c1, params)
+    }
+
+    pub(crate) fn fp6_product_by_1<const N: usize>(
+        a: [Fp2Limbs<N>; 3],
+        c1: Fp2Limbs<N>,
+        params: &Params<N>,
+    ) -> [Wide2<N>; 3] {
+        *fp6_product_by_1_into(&mut [const { MaybeUninit::uninit() }; 3], a, c1, params)
+    }
 }
 
 /// The products on the towers over arkworks' `Fp`, whose limbs are canonical: each coefficient
 /// of the result is reduced once and stored
 pub(crate) mod towers {
     use super::{
-        fp2_product, fp2_square, fp6_product, fp6_product_by_01, fp6_product_by_1, mul, Fp2Limbs,
-        Params, Wide2,
+        fp2_product_into, fp2_square_into, fp6_product_by_01_into, fp6_product_by_1_into,
+        fp6_product_into, mul, Fp2Limbs, Params, Wide2,
     };
     use ark_ff::{Fp, Fp2, Fp2Config, Fp6, Fp6Config, MontBackend, MontConfig};
+    use core::mem::MaybeUninit;
 
     /// The parameters of the base field of the configuration `T`
     struct Base<T, const N: usize>(core::marker::PhantomData<T>);
@@ -485,18 +625,18 @@ pub(crate) mod towers {
     }
 
     #[inline(always)]
-    fn store<T, P, const N: usize>(dst: &mut Fp2<P>, w: Wide2<N>)
+    fn store<T, P, const N: usize>(dst: &mut Fp2<P>, w: &mut Wide2<N>)
     where
         T: MontConfig<N>,
         P: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>,
     {
-        let [c0, c1] = w.reduce(&Base::<T, N>::PARAMS);
+        let [c0, c1] = w.reduce_in_place(&Base::<T, N>::PARAMS);
         dst.c0.0 .0 = c0;
         dst.c1.0 .0 = c1;
     }
 
     #[inline(always)]
-    fn store6<T, P, const N: usize>(dst: &mut Fp6<P>, w: [Wide2<N>; 3])
+    fn store6<T, P, const N: usize>(dst: &mut Fp6<P>, w: &mut [Wide2<N>; 3])
     where
         T: MontConfig<N>,
         P: Fp6Config<Fp2Config: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>>,
@@ -542,6 +682,34 @@ pub(crate) mod towers {
         a.0 .0 = super::sub_mod(&a.0 .0, &b.0 .0, &Base::<T, N>::PARAMS);
     }
 
+    /// `a += b`
+    #[cfg(any(binbender_carry_ops, test))]
+    #[inline(always)]
+    pub(crate) fn fp_add_assign<T: MontConfig<N>, const N: usize>(
+        a: &mut Fp<MontBackend<T, N>, N>,
+        b: &Fp<MontBackend<T, N>, N>,
+    ) {
+        a.0 .0 = super::add_mod(&a.0 .0, &b.0 .0, &Base::<T, N>::PARAMS);
+    }
+
+    /// `a = 2 a`
+    #[cfg(any(binbender_carry_ops, test))]
+    #[inline(always)]
+    pub(crate) fn fp_double_in_place<T: MontConfig<N>, const N: usize>(
+        a: &mut Fp<MontBackend<T, N>, N>,
+    ) {
+        a.0 .0 = super::add_mod(&a.0 .0, &a.0 .0, &Base::<T, N>::PARAMS);
+    }
+
+    /// `a = -a`
+    #[cfg(any(binbender_carry_ops, test))]
+    #[inline(always)]
+    pub(crate) fn fp_neg_in_place<T: MontConfig<N>, const N: usize>(
+        a: &mut Fp<MontBackend<T, N>, N>,
+    ) {
+        a.0 .0 = super::neg_mod(&a.0 .0, &Base::<T, N>::PARAMS);
+    }
+
     /// Whether `a b = product`
     #[cfg(any(feature = "hinted_operations", test))]
     #[inline(always)]
@@ -560,7 +728,8 @@ pub(crate) mod towers {
         T: MontConfig<N>,
         P: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>,
     {
-        let w = fp2_product(limbs(a), limbs(b), &Base::<T, N>::PARAMS);
+        let mut w = MaybeUninit::uninit();
+        let w = fp2_product_into(&mut w, limbs(a), limbs(b), &Base::<T, N>::PARAMS);
         store(a, w);
     }
 
@@ -570,7 +739,8 @@ pub(crate) mod towers {
         T: MontConfig<N>,
         P: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>,
     {
-        let w = fp2_square(limbs(a), &Base::<T, N>::PARAMS);
+        let mut w = MaybeUninit::uninit();
+        let w = fp2_square_into(&mut w, limbs(a), &Base::<T, N>::PARAMS);
         store(a, w);
     }
 
@@ -581,7 +751,8 @@ pub(crate) mod towers {
         P: Fp6Config<Fp2Config: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>>,
     {
         debug_assert!(xi_is_one_plus_u::<P>());
-        let w = fp6_product(limbs6(a), limbs6(b), &Base::<T, N>::PARAMS);
+        let mut w = [const { MaybeUninit::uninit() }; 3];
+        let w = fp6_product_into(&mut w, limbs6(a), limbs6(b), &Base::<T, N>::PARAMS);
         store6(a, w);
     }
 
@@ -595,7 +766,9 @@ pub(crate) mod towers {
         P: Fp6Config<Fp2Config: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>>,
     {
         debug_assert!(xi_is_one_plus_u::<P>());
-        let w = fp6_product_by_01(limbs6(a), limbs(c0), limbs(c1), &Base::<T, N>::PARAMS);
+        let mut w = [const { MaybeUninit::uninit() }; 3];
+        let params = &Base::<T, N>::PARAMS;
+        let w = fp6_product_by_01_into(&mut w, limbs6(a), limbs(c0), limbs(c1), params);
         store6(a, w);
     }
 
@@ -606,13 +779,15 @@ pub(crate) mod towers {
         P: Fp6Config<Fp2Config: Fp2Config<Fp = Fp<MontBackend<T, N>, N>>>,
     {
         debug_assert!(xi_is_one_plus_u::<P>());
-        let w = fp6_product_by_1(limbs6(a), limbs(c1), &Base::<T, N>::PARAMS);
+        let mut w = [const { MaybeUninit::uninit() }; 3];
+        let w = fp6_product_by_1_into(&mut w, limbs6(a), limbs(c1), &Base::<T, N>::PARAMS);
         store6(a, w);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::by_value::*;
     use super::*;
     use num_bigint::BigUint;
     use num_traits::{One, Zero};
@@ -1028,6 +1203,14 @@ mod tests {
             let elements = base::<T, N>();
             for a in &elements {
                 assert_eq!(towers::from_limbs::<T, N>(a.0 .0), Some(*a));
+                let mut double = *a;
+                towers::fp_double_in_place(&mut double);
+                assert_eq!(double, *a + *a);
+                assert!(double.0 < T::MODULUS);
+                let mut negated = *a;
+                towers::fp_neg_in_place(&mut negated);
+                assert_eq!(negated, -*a);
+                assert!(negated.0 < T::MODULUS);
                 for b in &elements {
                     let product = *a * *b;
                     let mut inline = *a;
@@ -1038,6 +1221,10 @@ mod tests {
                     towers::fp_sub_assign(&mut difference, b);
                     assert_eq!(difference, *a - *b);
                     assert!(difference.0 < T::MODULUS);
+                    let mut sum = *a;
+                    towers::fp_add_assign(&mut sum, b);
+                    assert_eq!(sum, *a + *b);
+                    assert!(sum.0 < T::MODULUS);
                     assert!(towers::is_product(a, b, &product));
                     assert!(!towers::is_product(a, b, &(product + Fp::ONE)));
                     assert!(!towers::is_product(a, b, &-product) || product.is_zero());

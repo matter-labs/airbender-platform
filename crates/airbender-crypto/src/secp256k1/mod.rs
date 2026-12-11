@@ -23,17 +23,28 @@ mod test_vectors;
 use core::fmt::Debug;
 use core::fmt::Display;
 
+/// The `k256` crate, re-exported here and nowhere else in this crate: for the callers of the
+/// functions of this module that take its types (`recover` and the functions named after it,
+/// [`scalars::Scalar::from_signature`], [`scalars::Scalar::from_k256_scalar`],
+/// [`Affine::decompress`]). The functions from bytes (`recover_from_bytes` and the functions
+/// named after it, `verify_prehash`) need none of it.
+pub use ::k256;
+
 pub use context::ECMultContext;
 pub use hooks::RecoveryWitness;
 /// The affine point type, named by the hooks (`Secp256k1Hooks::recovery_witness`) and returned by the recovery
 pub use points::Affine;
+pub use recover::recover_from_bytes_with_context;
+pub use recover::recover_from_bytes_with_context_and_hooks;
 pub use recover::recover_with_context;
 pub use recover::recover_with_context_and_hooks;
+pub use recover::{RECOVERY_ID_X_IS_REDUCED, RECOVERY_ID_Y_IS_ODD};
 pub use recover_witnessed::WITNESS_COEFFICIENT_BITS;
 
 #[cfg(feature = "secp256k1-static-context")]
 pub use recover::{
-    recover, recover_from_bytes_with_hooks, recover_with_hooks, verify_prehash_with_hooks,
+    recover, recover_from_bytes, recover_from_bytes_with_hooks, recover_with_hooks,
+    verify_prehash_with_hooks,
 };
 
 #[derive(Debug, PartialEq)]
@@ -73,13 +84,13 @@ impl Display for Secp256k1Err {
 
 #[cfg(feature = "secp256k1-static-context")]
 pub fn ecrecover_test() {
-    use crate::k256::{
+    use crate::sha3::Keccak256;
+    use crate::MiniDigest;
+    use k256::{
         ecdsa::{hazmat::bits2field, SigningKey},
         elliptic_curve::{group::GroupEncoding, ops::Reduce},
         Scalar,
     };
-    use crate::sha3::Keccak256;
-    use crate::MiniDigest;
     let message = "In the beginning the Universe was created.
     This had made many people very angry and has been widely regarded as a bad move";
     let private_key = SigningKey::from_bytes(
@@ -102,8 +113,8 @@ pub fn ecrecover_test() {
     let public_key = private_key.verifying_key().as_affine();
 
     let (signature, recovery_id) = private_key.sign_prehash_recoverable(&digest).unwrap();
-    let msg = <Scalar as Reduce<crate::k256::U256>>::reduce_bytes(
-        &bits2field::<crate::k256::Secp256k1>(&digest)
+    let msg = <Scalar as Reduce<k256::U256>>::reduce_bytes(
+        &bits2field::<k256::Secp256k1>(&digest)
             .map_err(|_| ())
             .unwrap(),
     );

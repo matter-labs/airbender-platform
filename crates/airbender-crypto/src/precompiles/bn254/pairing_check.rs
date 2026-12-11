@@ -214,13 +214,17 @@ fn hinted_check<O: MemoryOracle>(
                 ),
             )
         };
-        let normalized = || evaluations.iter().zip(prepared.iter());
+        // the loop of the chunk: computed, or with `randomized_field_arithmetic` checked
+        // against the accumulators of the prover
+        let miller_loop = |oracle: &mut O, initial: Option<(&Fq12, &Fq12)>| {
+            curve_hints::bn254_miller_loop_normalized(oracle, initial, chunk, evaluations, prepared)
+        };
         // the Miller loop is multiplicative in the pairs: the product of the loops of the chunks,
         // the first one started at the witness, is the loop of all the pairs started there
         if started {
-            f *= Bn254::multi_miller_loop_normalized(None, normalized());
+            f *= miller_loop(oracle, None);
         } else {
-            f = Bn254::multi_miller_loop_normalized(initial, normalized());
+            f = miller_loop(oracle, initial);
             started = true;
         }
     }
@@ -395,6 +399,37 @@ mod tests {
         let _ = bn254_pairing_check(1, &src, Some(&mut lying));
     }
 
+    /// A wrong answer of the checked Miller loop, to either of its queries, stops the check:
+    /// for a product that is the identity (the loop started at the witness) and for one that
+    /// is not
+    #[cfg(feature = "randomized_field_arithmetic")]
+    #[test]
+    fn wrong_miller_loop_hints_panic() {
+        fn message(src: &[u8], mut oracle: impl MemoryOracle) -> std::string::String {
+            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = bn254_pairing_check(src.len() / 192, src, Some(&mut oracle));
+            }))
+            .expect_err("the check panics");
+            panic.downcast_ref::<&str>().expect("a message").to_string()
+        }
+        let not_identity = encode(&[(g1(6), g2(1)), (g1(2), g2(3))]);
+        for src in [&SRC[..], &not_identity] {
+            for op in [
+                FieldHintOp::Bn254LoopAccumulators,
+                FieldHintOp::Bn254LoopQuotient,
+            ] {
+                assert_eq!(
+                    message(src, lying_oracle(&[op])),
+                    "the hinted Miller loop is wrong"
+                );
+                assert_eq!(
+                    message(src, lying_oracle_last_word(&[op])),
+                    "the hinted Miller loop is wrong"
+                );
+            }
+        }
+    }
+
     /// Products that are and are not the identity, points at infinity, G2 points outside the
     /// subgroup, and encodings that are mostly not of points of the curves
     #[test]
@@ -447,7 +482,10 @@ mod tests {
     }
 
     /// The residue witness claim comes first, then the hints of each pair in order: a rejected
-    /// pair comes after the hints of the pairs before it, and stops the loop
+    /// pair comes after the hints of the pairs before it, and stops the loop. With
+    /// `randomized_field_arithmetic` the Miller loop of a chunk has two answers of its own,
+    /// after the hints of its pairs: the check of the first pair alone ends with them, and the
+    /// chunk of the rejected pair has none.
     #[test]
     fn hints_are_asked_after_the_claim_pair_by_pair() {
         // the words of a non-identity claim: a flag and an `Fq12` inverse
@@ -457,7 +495,13 @@ mod tests {
         let check = |src: &[u8]| {
             record_hints(|oracle| bn254_pairing_check(src.len() / 192, src, Some(oracle)))
         };
-        let (_, first_tape) = check(&first);
+        let (_, mut first_tape) = check(&first);
+        if cfg!(feature = "randomized_field_arithmetic") {
+            // one pair that is not the identity: a loop with no witness, of elements of 8 words
+            let loop_words =
+                8 * crate::randomized_field_arithmetic::bn254::answer_elements(1, false);
+            first_tape.truncate(first_tape.len() - loop_words);
+        }
         let (rejected_result, rejected_tape) = check(&rejected);
         assert_eq!(rejected_result, Err(()));
         let (result, tape) = check(&[first, rejected].concat());

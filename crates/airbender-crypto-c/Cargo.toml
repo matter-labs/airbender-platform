@@ -33,3 +33,7 @@ delegation = ["airbender-crypto/proving"]
 # allocator that traps (nothing allocates; `alloc` is only linked). Leave off in Rust guests
 # that start through airbender-rt, which bring their own.
 c-runtime = ["dep:airbender-rt"]
+
+[dev-dependencies]
+# The reference signer of the P-256 test: airbender-crypto does not re-export the crate
+p256 = { workspace = true, features = ["ecdsa-core", "ecdsa", "arithmetic"] }

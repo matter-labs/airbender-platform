@@ -60,7 +60,7 @@ fn is_below(value: &[u32; 8], modulus: &[u32; 8]) -> bool {
 fn be_bytes(words: &[u32; 8]) -> [u8; 32] {
     let mut bytes = [0u8; 32];
     for (word, out) in words.iter().rev().zip(bytes.as_chunks_mut::<4>().0) {
-        *out = word.to_be_bytes();
+        *out = crate::byte_order64::bswap32(*word).to_ne_bytes();
     }
     bytes
 }
@@ -68,7 +68,7 @@ fn be_bytes(words: &[u32; 8]) -> [u8; 32] {
 fn words_of_be_bytes(bytes: &[u8; 32]) -> [u32; 8] {
     let mut words = [0u32; 8];
     for (word, chunk) in words.iter_mut().rev().zip(bytes.as_chunks::<4>().0) {
-        *word = u32::from_be_bytes(*chunk);
+        *word = crate::byte_order64::bswap32(u32::from_ne_bytes(*chunk));
     }
     words
 }
@@ -265,7 +265,14 @@ impl Secp256k1Element for Scalar {
     }
 
     fn from_be_bytes(bytes: &[u8; 32]) -> Option<Self> {
-        is_below(&words_of_be_bytes(bytes), &Self::MODULUS).then(|| scalar_of_be_bytes(bytes))
+        Self::from_be_bytes_checked(bytes)
+    }
+
+    // on the 64-bit targets without delegation the scalar is its limbs
+    #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
+    #[inline(always)]
+    fn from_canonical_u64s(limbs: &[u64; 4]) -> Option<Self> {
+        Self::from_canonical_limbs(*limbs)
     }
 
     fn multiply(mut self, rhs: Self) -> Self {
@@ -277,14 +284,6 @@ impl Secp256k1Element for Scalar {
         // SAFETY: guaranteed by the caller
         unsafe { check_below_with_delegation(words, &SCALAR_MODULUS) }
     }
-}
-
-/// The scalar of a big-endian integer below the order
-fn scalar_of_be_bytes(bytes: &[u8; 32]) -> Scalar {
-    use crate::k256::elliptic_curve::scalar::FromUintUnchecked;
-    Scalar::from_k256_scalar(crate::k256::Scalar::from_uint_unchecked(
-        crate::k256::U256::from_be_slice(bytes),
-    ))
 }
 
 /// Receives an element in this target's representation (see [`Secp256k1Element`]), validated.
@@ -871,7 +870,7 @@ mod tests {
         /// A signature of `digest` by `key`, as `(digest, r, s, y_is_odd)`, if its `x` is the
         /// unreduced `r`
         fn sign(key: &[u8; 32], digest: &[u8; 32]) -> Option<SignatureInput> {
-            let key = crate::k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
+            let key = k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
             let (signature, recovery_id) = key.sign_prehash_recoverable(digest).ok()?;
             if recovery_id.is_x_reduced() {
                 return None;
@@ -1066,11 +1065,11 @@ mod tests {
         /// and fails
         #[test]
         fn a_key_at_infinity_has_no_witness() {
-            use crate::k256::elliptic_curve::sec1::ToEncodedPoint;
             use crate::secp256k1::recover_from_bytes_with_hooks;
+            use k256::elliptic_curve::sec1::ToEncodedPoint;
 
             // R = 7 G, and z / s = 7, so s R - z G is the point at infinity
-            let point = (crate::k256::ProjectivePoint::GENERATOR * crate::k256::Scalar::from(7u64))
+            let point = (k256::ProjectivePoint::GENERATOR * k256::Scalar::from(7u64))
                 .to_affine()
                 .to_encoded_point(false);
             let r: [u8; 32] = (*point.x().unwrap()).into();

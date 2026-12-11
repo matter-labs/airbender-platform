@@ -114,6 +114,32 @@ unsafe fn answer(op: FieldHintOp, operand: &Operand, responses: &mut Responses) 
             FieldHintOp::Bls12381PairingResidueWitness => {
                 bls12_381::pairing_residue_witness(operand, false, responses)
             }
+            #[cfg(all(fp_lazy_reduction, any(feature = "randomized_field_arithmetic", test)))]
+            FieldHintOp::Bls12381KzgLoopAccumulators | FieldHintOp::Bls12381KzgLoopQuotient => {
+                crate::randomized_field_arithmetic::bls12_381::answer(
+                    operand,
+                    op == FieldHintOp::Bls12381KzgLoopQuotient,
+                    responses,
+                )
+            }
+            #[cfg(all(fp_lazy_reduction, any(feature = "randomized_field_arithmetic", test)))]
+            FieldHintOp::Bn254LoopAccumulators | FieldHintOp::Bn254LoopQuotient => {
+                crate::randomized_field_arithmetic::bn254::answer(
+                    operand,
+                    op == FieldHintOp::Bn254LoopQuotient,
+                    responses,
+                )
+            }
+            #[cfg(not(all(
+                fp_lazy_reduction,
+                any(feature = "randomized_field_arithmetic", test)
+            )))]
+            FieldHintOp::Bls12381KzgLoopAccumulators
+            | FieldHintOp::Bls12381KzgLoopQuotient
+            | FieldHintOp::Bn254LoopAccumulators
+            | FieldHintOp::Bn254LoopQuotient => {
+                panic!("the build has no `randomized_field_arithmetic`: {op:?}")
+            }
         }
     }
 }
@@ -492,7 +518,7 @@ mod native_query_tests {
         use crate::secp256k1::hooks::DefaultSecp256k1Hooks;
         use crate::secp256k1::Affine;
 
-        let key = crate::k256::ecdsa::SigningKey::from_bytes((&key).into()).unwrap();
+        let key = k256::ecdsa::SigningKey::from_bytes((&key).into()).unwrap();
         let (signature, recovery_id) = key.sign_prehash_recoverable(&digest).unwrap();
         assert!(!recovery_id.is_x_reduced());
         let bytes: [u8; 64] = signature.to_bytes().into();

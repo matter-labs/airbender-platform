@@ -127,22 +127,29 @@ pub fn verify_kzg_proof_with_oracle<O: MemoryOracle>(
     let pairs = || g1.iter().zip(g2);
     // the exact final exponentiation, of the loop output conjugated for the negative seed (the
     // prover's inverse is of the conjugate)
-    let exact = |inverse: &dyn Fn(&crate::bls12_381::Fq12) -> Option<crate::bls12_381::Fq12>| {
-        let mut miller_loop = Bls12_381::multi_miller_loop_shared(None, pairs());
-        miller_loop.conjugate_in_place();
-        let gt_el = Bls12_381::final_exponentiation_with_inverse(&miller_loop, inverse)
-            .expect("the Miller loop output is invertible");
-        gt_el == <Bls12_381 as Pairing>::TargetField::ONE
-    };
+    let exact =
+        |mut miller_loop: crate::bls12_381::Fq12,
+         inverse: &dyn Fn(&crate::bls12_381::Fq12) -> Option<crate::bls12_381::Fq12>| {
+            miller_loop.conjugate_in_place();
+            let gt_el = Bls12_381::final_exponentiation_with_inverse(&miller_loop, inverse)
+                .expect("the Miller loop output is invertible");
+            gt_el == <Bls12_381 as Pairing>::TargetField::ONE
+        };
     let Some(oracle) = oracle else {
-        return exact(&Field::inverse);
+        return exact(
+            Bls12_381::multi_miller_loop_shared(None, pairs()),
+            &Field::inverse,
+        );
     };
+    // the Miller loop, started at the residue witness or at one: computed, or with
+    // `randomized_field_arithmetic` checked against the accumulators of the prover
+    let miller_loop = curve_hints::bls12_381_kzg_miller_loop::<O>;
     // Residue witness check in place of the final exponentiation (eprint 2024/640, soundness in
     // `crate::oracle_common::residue_witness`). The prover cannot choose the result: a claimed identity must pass
     // the check or this panics, and a claimed non-identity takes the exact final exponentiation.
     match curve_hints::bls12_381_kzg_residue_witness(oracle, &g1) {
         curve_hints::PairingClaim::Identity { c: _, d, s } => {
-            let l = Bls12_381::multi_miller_loop_shared(Some(&d), pairs());
+            let l = miller_loop(oracle, Some(&d), &g1);
             assert!(
                 crate::oracle_common::residue_witness::bls12_381::check(&l, &d, &s),
                 "the residue witness of the KZG proof claimed to be valid is wrong"
@@ -150,7 +157,9 @@ pub fn verify_kzg_proof_with_oracle<O: MemoryOracle>(
             true
         }
         curve_hints::PairingClaim::NotIdentity { f_inverse } => {
-            exact(&|f| Some(curve_hints::checked_inverse(f, f_inverse)))
+            exact(miller_loop(oracle, None, &g1), &|f| {
+                Some(curve_hints::checked_inverse(f, f_inverse))
+            })
         }
     }
 }
@@ -331,9 +340,38 @@ mod tests {
         let _ = kzg_verify_proof(&COMMITMENT, &PROOF, &Z, &Y, Some(&mut lying));
     }
 
+    /// A wrong answer of the checked Miller loop, to either of its queries, stops the check
+    #[cfg(feature = "randomized_field_arithmetic")]
+    #[test]
+    fn wrong_miller_loop_hints_panic() {
+        use crate::hints::test_support::lying_oracle_last_word;
+        fn message(mut oracle: impl MemoryOracle) -> std::string::String {
+            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = kzg_verify_proof(&COMMITMENT, &PROOF, &Z, &Y, Some(&mut oracle));
+            }))
+            .expect_err("the check panics");
+            panic.downcast_ref::<&str>().expect("a message").to_string()
+        }
+        for op in [
+            FieldHintOp::Bls12381KzgLoopAccumulators,
+            FieldHintOp::Bls12381KzgLoopQuotient,
+        ] {
+            assert_eq!(
+                message(lying_oracle(&[op])),
+                "the hinted Miller loop is wrong"
+            );
+            assert_eq!(
+                message(lying_oracle_last_word(&[op])),
+                "the hinted Miller loop is wrong"
+            );
+        }
+    }
+
     /// The c-kzg proofs take a nontrivial residue witness: neither point of the product is at
     /// infinity, and the last answer is the identity flag, `d` and `s` (1 + 216 words) for a valid
-    /// proof, or the flag and `f^-1` (1 + 144 words) for an invalid one
+    /// proof, or the flag and `f^-1` (1 + 144 words) for an invalid one. With
+    /// `randomized_field_arithmetic` the two answers of the checked Miller loop follow it: the
+    /// loop is started at the witness of a valid proof, and at one otherwise.
     #[test]
     fn c_kzg_vectors_take_the_nontrivial_branches() {
         use crate::ark_ec::{AffineRepr, CurveGroup};
@@ -347,7 +385,12 @@ mod tests {
             let (result, tape) =
                 record_hints(|oracle| kzg_verify_proof(&commitment, &proof, &z, &y, Some(oracle)));
             assert_eq!(result, Ok(valid));
-            let answer_len = if valid { 1 + 216 } else { 1 + 144 };
+            let mut answer_len = if valid { 1 + 216 } else { 1 + 144 };
+            if cfg!(feature = "randomized_field_arithmetic") {
+                // 12 words for an element of the base field
+                answer_len +=
+                    12 * crate::randomized_field_arithmetic::bls12_381::answer_elements(2, valid);
+            }
             assert_eq!(tape[tape.len() - answer_len], u32::from(valid));
         }
     }

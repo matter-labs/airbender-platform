@@ -1,15 +1,15 @@
 use airbender_host::{Inputs, Program, Result, Runner};
 use std::path::PathBuf;
 
-use airbender_crypto::k256::{
+use airbender_crypto::secp256k1::field::FieldElement;
+use airbender_crypto::secp256k1::hooks::{DefaultSecp256k1Hooks, Secp256k1Hooks};
+use airbender_crypto::secp256k1::k256::{
     ecdsa::{hazmat::bits2field, RecoveryId, Signature},
     elliptic_curve::ops::Reduce,
     Scalar, Secp256k1, U256,
 };
-use airbender_crypto::secp256k1::field::FieldElement;
-use airbender_crypto::secp256k1::hooks::{DefaultSecp256k1Hooks, Secp256k1Hooks};
-use airbender_crypto::secp256k1::scalars;
 use airbender_crypto::secp256k1::recover_with_hooks;
+use airbender_crypto::secp256k1::scalars;
 
 fn main() -> Result<()> {
     let dist_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../guest/dist/app");

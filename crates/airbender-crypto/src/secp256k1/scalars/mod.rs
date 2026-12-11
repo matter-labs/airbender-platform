@@ -1,7 +1,7 @@
 use core::ops::{AddAssign, MulAssign};
 
-use crate::k256::FieldBytes;
 use cfg_if::cfg_if;
+use k256::FieldBytes;
 
 mod invert;
 
@@ -44,40 +44,54 @@ impl Scalar {
         Self(ScalarInner::from_be_bytes_unchecked(bytes))
     }
 
-    pub fn from_signature(signature: &crate::k256::ecdsa::Signature) -> (Self, Self) {
+    pub fn from_signature(signature: &k256::ecdsa::Signature) -> (Self, Self) {
         let (r, s) = signature.split_scalars();
         (Self::from_k256_scalar(*r), Self::from_k256_scalar(*s))
     }
 
     /// The scalar of a big-endian integer, `None` if it is not below the order
     pub fn from_be_bytes_checked(bytes: &[u8; 32]) -> Option<Self> {
-        #[cfg(bigint_delegation)]
+        #[cfg(any(bigint_delegation, target_pointer_width = "64"))]
         {
             ScalarInner::from_be_bytes_checked(bytes).map(Self)
         }
-        #[cfg(not(bigint_delegation))]
+        #[cfg(not(any(bigint_delegation, target_pointer_width = "64")))]
         {
-            use crate::k256::elliptic_curve::PrimeField;
+            use k256::elliptic_curve::PrimeField;
 
-            Option::from(crate::k256::Scalar::from_repr((*bytes).into()))
-                .map(Self::from_k256_scalar)
+            Option::from(k256::Scalar::from_repr((*bytes).into())).map(Self::from_k256_scalar)
         }
     }
 
     /// A non-negative integer below `2^128` as a scalar: no reduction, and in the delegated
     /// representation one multiplication for the Montgomery form
     pub(crate) fn from_u128(x: u128) -> Self {
-        let mut bytes = [0u8; 32];
-        bytes[16..].copy_from_slice(&x.to_be_bytes());
-        let inner = ScalarInner::from_be_bytes_unchecked(&bytes);
-        #[cfg(bigint_delegation)]
+        #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
         {
-            Self(inner.to_representation())
+            Self(ScalarInner::from_u128(x))
         }
-        #[cfg(not(bigint_delegation))]
+        #[cfg(not(all(target_pointer_width = "64", not(bigint_delegation))))]
         {
-            Self(inner)
+            let mut bytes = [0u8; 32];
+            bytes[16..].copy_from_slice(&x.to_be_bytes());
+            let inner = ScalarInner::from_be_bytes_unchecked(&bytes);
+            #[cfg(bigint_delegation)]
+            {
+                Self(inner.to_representation())
+            }
+            #[cfg(not(bigint_delegation))]
+            {
+                Self(inner)
+            }
         }
+    }
+
+    /// The scalar of the 64-bit limbs of an integer, least significant first, `None` if it is
+    /// not below the order
+    #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
+    #[inline(always)]
+    pub fn from_canonical_limbs(limbs: [u64; 4]) -> Option<Self> {
+        ScalarInner::from_canonical_limbs(limbs).map(Self)
     }
 
     /// A non-negative integer below `2^128` in the form `recover::wnaf` reads: the integer form
@@ -96,18 +110,27 @@ impl Scalar {
         {
             Self(ScalarInner::from_be_bytes(bytes))
         }
-        #[cfg(not(bigint_delegation))]
+        #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
         {
-            use crate::k256::elliptic_curve::ops::Reduce;
+            Self(ScalarInner::from_be_bytes_reduced(bytes))
+        }
+        #[cfg(not(any(bigint_delegation, target_pointer_width = "64")))]
+        {
+            use k256::elliptic_curve::ops::Reduce;
 
-            Self::from_k256_scalar(
-                <crate::k256::Scalar as Reduce<crate::k256::U256>>::reduce_bytes(&(*bytes).into()),
-            )
+            Self::from_k256_scalar(<k256::Scalar as Reduce<k256::U256>>::reduce_bytes(
+                &(*bytes).into(),
+            ))
         }
     }
 
     pub fn to_repr(self) -> FieldBytes {
         self.0.to_be_bytes().into()
+    }
+
+    /// The scalar as a big-endian integer below the order
+    pub fn to_be_bytes(self) -> [u8; 32] {
+        self.0.to_be_bytes()
     }
 
     #[cfg(all(test, feature = "secp256k1-static-context"))]
@@ -117,7 +140,7 @@ impl Scalar {
     }
 
     #[inline(always)]
-    pub fn from_k256_scalar(s: crate::k256::Scalar) -> Self {
+    pub fn from_k256_scalar(s: k256::Scalar) -> Self {
         Self(ScalarInner::from_k256_scalar(s))
     }
 
@@ -347,5 +370,88 @@ mod tests {
             prop_assert!(r1 < bound || -r1 < bound);
             prop_assert!(r2 < bound || -r2 < bound);
         })
+    }
+
+    /// The scalar on limbs against the scalar of `k256`: the constructors from bytes and from
+    /// limbs, at the bounds of their range and on any bytes, and the arithmetic
+    #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
+    #[test]
+    fn matches_k256() {
+        use k256::elliptic_curve::{ops::Reduce, PrimeField};
+        use k256::{Scalar as Reference, U256};
+
+        fn bytes_of(scalar: Reference) -> [u8; 32] {
+            scalar.to_repr().into()
+        }
+
+        fn check(a: [u8; 32], b: [u8; 32]) {
+            let canonical = Option::<Reference>::from(Reference::from_repr(a.into()));
+            assert_eq!(
+                Scalar::from_be_bytes_checked(&a).map(Scalar::to_be_bytes),
+                canonical.map(bytes_of)
+            );
+            let limbs: [u64; 4] = core::array::from_fn(|i| {
+                u64::from_be_bytes(a[24 - 8 * i..32 - 8 * i].try_into().unwrap())
+            });
+            assert_eq!(
+                Scalar::from_canonical_limbs(limbs).map(Scalar::to_be_bytes),
+                canonical.map(bytes_of)
+            );
+
+            let (x, y) = (
+                Scalar::from_be_bytes_reduced(&a),
+                Scalar::from_be_bytes_reduced(&b),
+            );
+            let (rx, ry) = (
+                <Reference as Reduce<U256>>::reduce_bytes(&a.into()),
+                <Reference as Reduce<U256>>::reduce_bytes(&b.into()),
+            );
+            assert_eq!(x.to_be_bytes(), bytes_of(rx));
+            assert_eq!(x.limbs(), U256::from(rx).to_words());
+            assert_eq!(Scalar::from_k256_scalar(rx).to_be_bytes(), bytes_of(rx));
+            assert_eq!((x + y).to_be_bytes(), bytes_of(rx + ry));
+            assert_eq!((x - y).to_be_bytes(), bytes_of(rx - ry));
+            assert_eq!((-x).to_be_bytes(), bytes_of(-rx));
+            assert_eq!((x * y).to_be_bytes(), bytes_of(rx * ry));
+            assert_eq!(x.is_zero(), rx == Reference::ZERO);
+            // the unreduced limbs of the order and above are the residues they stand for
+            let unreduced = Scalar(super::ScalarInner::from_be_bytes_unchecked(&a));
+            assert_eq!(unreduced.is_zero(), rx == Reference::ZERO);
+            assert_eq!(unreduced, x);
+            assert_eq!((unreduced * y).to_be_bytes(), bytes_of(rx * ry));
+        }
+
+        let order = Scalar::ORDER.to_be_bytes();
+        let mut below_order = order;
+        below_order[31] -= 1;
+        let mut above_order = order;
+        above_order[31] += 1;
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        let mut low_limbs = [0xff; 32];
+        low_limbs[..8].fill(0);
+        let bounds = [
+            [0; 32],
+            one,
+            below_order,
+            order,
+            above_order,
+            low_limbs,
+            [0xff; 32],
+        ];
+        for a in bounds {
+            for b in bounds {
+                check(a, b);
+            }
+        }
+        proptest!(|(a: [u8; 32], b: [u8; 32], high: u8)| {
+            check(a, b);
+            // near the order, where the conditional subtractions decide
+            let mut near = order;
+            near[16..].copy_from_slice(&a[16..]);
+            near[15] = near[15].wrapping_add(high % 3).wrapping_sub(1);
+            check(near, b);
+            check(b, near);
+        });
     }
 }

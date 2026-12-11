@@ -1,10 +1,10 @@
 // modified version of https://github.com/RustCrypto/elliptic-curves/blob/master/k256/src/arithmetic/scalar/wide32.rs
 
-use crate::k256::elliptic_curve::bigint::{Encoding, Limb, U256};
+use k256::elliptic_curve::bigint::{Encoding, Limb, U256};
 
 const _: () = const {
-    assert!(core::mem::size_of::<crate::k256::Scalar>() == core::mem::size_of::<ScalarInner>());
-    assert!(core::mem::align_of::<crate::k256::Scalar>() >= core::mem::align_of::<ScalarInner>());
+    assert!(core::mem::size_of::<k256::Scalar>() == core::mem::size_of::<ScalarInner>());
+    assert!(core::mem::align_of::<k256::Scalar>() >= core::mem::align_of::<ScalarInner>());
 };
 
 #[derive(Clone, Copy)]
@@ -67,7 +67,7 @@ impl ScalarInner {
         Self(U256::from_be_slice(bytes))
     }
 
-    pub(crate) fn from_k256_scalar(s: crate::k256::Scalar) -> Self {
+    pub(crate) fn from_k256_scalar(s: k256::Scalar) -> Self {
         unsafe { Self(core::mem::transmute(s)) }
     }
 
@@ -116,9 +116,7 @@ impl ScalarInner {
 
     pub(super) fn eq_mod(&self, other: &Self, _modulus: &Self) -> bool {
         let (order, _) =
-            crate::k256::elliptic_curve::bigint::NonZero::<crate::k256::U256>::const_new(
-                Self::ORDER.0,
-            );
+            k256::elliptic_curve::bigint::NonZero::<k256::U256>::const_new(Self::ORDER.0);
         let a = self.0.rem(&order);
         let b = other.0.rem(&order);
 
@@ -523,7 +521,7 @@ impl proptest::arbitrary::Arbitrary for ScalarInner {
 
         any::<[u32; 8]>().prop_map(|words| {
             let (order, _) =
-                crate::k256::elliptic_curve::bigint::NonZero::<U256>::const_new(Self::ORDER.0);
+                k256::elliptic_curve::bigint::NonZero::<U256>::const_new(Self::ORDER.0);
             let u256 = U256::from_words(words).rem(&order);
             Self(u256)
         })

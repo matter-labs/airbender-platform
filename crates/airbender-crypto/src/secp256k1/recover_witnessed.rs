@@ -207,7 +207,7 @@ mod tests {
 
     /// A signature of a random digest by a random key, as `(digest, r, s, y_is_odd)`
     fn sign(key: &[u8; 32], digest: &[u8; 32]) -> Option<SignatureInput> {
-        let key = crate::k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
+        let key = k256::ecdsa::SigningKey::from_bytes(key.into()).ok()?;
         let (signature, recovery_id) = key.sign_prehash_recoverable(digest).ok()?;
         if recovery_id.is_x_reduced() {
             return None;

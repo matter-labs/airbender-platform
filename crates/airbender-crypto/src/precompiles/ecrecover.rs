@@ -122,7 +122,7 @@ mod tests {
             // random bytes: mostly no point of the curve, or a key nobody signed with
             let _ = recover(&digest, &r, &s, odd);
 
-            if let Ok(key) = crate::k256::ecdsa::SigningKey::from_bytes(&key.into()) {
+            if let Ok(key) = k256::ecdsa::SigningKey::from_bytes(&key.into()) {
                 let (signature, recovery_id) = key.sign_prehash_recoverable(&digest).unwrap();
                 if !recovery_id.is_x_reduced() {
                     let signature = signature.to_bytes();
