@@ -130,6 +130,7 @@ dependencies = [
  "airbender-crypto",
  "airbender-oracle",
  "airbender-rt",
+ "p256",
 ]
 
 [[package]]

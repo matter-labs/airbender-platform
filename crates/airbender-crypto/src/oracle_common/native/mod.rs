@@ -8,7 +8,7 @@ mod processor;
 mod recorder;
 
 pub use self::field_hints::{not_identity_claim, read_querier_u32_words};
-pub use self::lattice::{mul_witness, short_vector_4d};
+pub use self::lattice::{mul_witness, short_vector_4d, Endomorphism};
 pub use self::operand::{Operand, Responses};
 #[cfg(feature = "oracle_processor")]
 pub use self::processor::{CryptoHints, NativeGuestCryptoHints};

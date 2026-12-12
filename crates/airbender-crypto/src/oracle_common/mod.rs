@@ -26,8 +26,8 @@ mod native;
 ))]
 pub use self::native::{
     answer_query, mul_witness, not_identity_claim, read_querier_u32_words, record_hints,
-    record_hints_packed, short_vector_4d, NativeQuerierMemory, Operand, RecordingHintOracle,
-    Responses,
+    record_hints_packed, short_vector_4d, Endomorphism, NativeQuerierMemory, Operand,
+    RecordingHintOracle, Responses,
 };
 #[cfg(all(feature = "oracle_processor", target_pointer_width = "64"))]
 pub use self::native::{CryptoHints, NativeGuestCryptoHints};

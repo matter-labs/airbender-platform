@@ -2203,11 +2203,16 @@ mod tests {
             Branch::SubTwoSecondBorrow,
             Branch::ReduceSecondCarry,
             Branch::SmallSecondCarry,
-            Branch::EqualOtherwise,
-            Branch::NotCanonical,
         ] {
             assert_eq!(count(cold), 0, "{cold:?}");
         }
+        // The quotients are checked by an equality of limbs, but for the sum of two points of
+        // the same ordinate (a point and its image by the endomorphism, when two streams start
+        // with the same digit at the same bit: about one recovery in a hundred, whichever
+        // short vector the witness has): the numerator of the slope is zero as `p`, the
+        // product as `0`. Nothing else is `p` or above.
+        assert!(count(Branch::EqualOtherwise) <= u64::from(SIGNATURES) / 16);
+        assert_eq!(count(Branch::NotCanonical), count(Branch::EqualOtherwise));
         // The values that are zero where one is tested: the checks of the square root and of
         // the witnessed key, and the sum that the witness makes the point at infinity. (The
         // quotients are checked by an equality of limbs.)
