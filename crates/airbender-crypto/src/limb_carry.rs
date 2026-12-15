@@ -420,6 +420,22 @@ unsafe extern "C" {
     /// `gen_limb_product.py --check` runs the routine in both layouts.
     pub fn bp_limb_product4(dst: *mut u64, a: *const u64, b: *const u64);
     pub(crate) fn bp_limb_product6(dst: *mut u64, a: *const u64, b: *const u64);
+    /// Four-limb Montgomery product below 2p, before the final subtraction.
+    pub(crate) fn bp_limb_montgomery4(
+        dst: *mut u64,
+        a: *const u64,
+        b: *const u64,
+        p: *const u64,
+        inv: u64,
+    );
+    /// Six-limb Montgomery product below 2p, before the final subtraction.
+    pub(crate) fn bp_limb_montgomery6(
+        dst: *mut u64,
+        a: *const u64,
+        b: *const u64,
+        p: *const u64,
+        inv: u64,
+    );
     pub(crate) fn bp_limb_reduce4(wide: *mut u64, p: *const u64, inv: u64);
     pub(crate) fn bp_limb_reduce6(wide: *mut u64, p: *const u64, inv: u64);
 }

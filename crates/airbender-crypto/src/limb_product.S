@@ -614,4 +614,518 @@ bp_limb_reduce6:
     addi sp, sp, 32
     ret
 .size bp_limb_reduce6, .-bp_limb_reduce6
+
+.section .text.bp_limb_montgomery4,"ax"
+.global bp_limb_montgomery4
+.hidden bp_limb_montgomery4
+.type bp_limb_montgomery4,@function
+bp_limb_montgomery4:
+    addi sp, sp, -32
+    sd s0, 0(sp)
+    sd s1, 8(sp)
+    sd s2, 16(sp)
+    sd s3, 24(sp)
+    ld a5, 0(a2)
+    ld s0, 0(a3)
+    ld a6, 8(a2)
+    ld s1, 8(a3)
+    ld a7, 16(a2)
+    ld s2, 16(a3)
+    ld a2, 24(a2)
+    ld a3, 24(a3)
+    li s3, 1
+    ld t0, 0(a1)
+    mul t1, t0, a5
+    mul t2, t0, a6
+    mul t3, t0, a7
+    mul t4, t0, a2
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t5, zero, t6
+    mul t0, t1, a4
+    .insn r 0x2b, 2, 2, zero, t1, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    .insn r 0x2b, 2, 1, t5, t5, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    ld t0, 8(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    .insn r 0x2b, 2, 1, t1, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t0, t2, a4
+    .insn r 0x2b, 2, 2, zero, t2, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    ld t0, 16(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    .insn r 0x2b, 2, 1, t2, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t0, t3, a4
+    .insn r 0x2b, 2, 2, zero, t3, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    ld t0, 24(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    .insn r 0x2b, 2, 1, t3, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t5, t5, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t0, t4, a4
+    .insn r 0x2b, 2, 2, zero, t4, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    .insn r 0x2b, 2, 1, t3, t3, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t5, t5, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    sd t5, 0(a0)
+    sd t1, 8(a0)
+    sd t2, 16(a0)
+    sd t3, 24(a0)
+    ld s0, 0(sp)
+    ld s1, 8(sp)
+    ld s2, 16(sp)
+    ld s3, 24(sp)
+    addi sp, sp, 32
+    ret
+.size bp_limb_montgomery4, .-bp_limb_montgomery4
+
+.section .text.bp_limb_montgomery6,"ax"
+.global bp_limb_montgomery6
+.hidden bp_limb_montgomery6
+.type bp_limb_montgomery6,@function
+bp_limb_montgomery6:
+    addi sp, sp, -80
+    sd s0, 0(sp)
+    sd s1, 8(sp)
+    sd s2, 16(sp)
+    sd s3, 24(sp)
+    sd s4, 32(sp)
+    sd s5, 40(sp)
+    sd s6, 48(sp)
+    sd s7, 56(sp)
+    sd s8, 64(sp)
+    sd s9, 72(sp)
+    ld a5, 0(a2)
+    ld s0, 0(a3)
+    ld a6, 8(a2)
+    ld s1, 8(a3)
+    ld a7, 16(a2)
+    ld s2, 16(a3)
+    ld s4, 24(a2)
+    ld s6, 24(a3)
+    ld s5, 32(a2)
+    ld s7, 32(a3)
+    ld a2, 40(a2)
+    ld a3, 40(a3)
+    li s3, 1
+    ld t0, 0(a1)
+    mul t1, t0, a5
+    mul t2, t0, a6
+    mul t3, t0, a7
+    mul t4, t0, s4
+    mul t5, t0, s5
+    mul s8, t0, a2
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, s9, zero, t6
+    mul t0, t1, a4
+    .insn r 0x2b, 2, 2, zero, t1, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    .insn r 0x2b, 2, 1, s9, s9, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    ld t0, 8(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t2, t2, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, s4
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s5
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    .insn r 0x2b, 2, 1, t1, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t0, t2, a4
+    .insn r 0x2b, 2, 2, zero, t2, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    ld t0, 16(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t3, t3, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s4
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, s5
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    .insn r 0x2b, 2, 1, t2, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t0, t3, a4
+    .insn r 0x2b, 2, 2, zero, t3, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    ld t0, 24(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t4, t4, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, s4
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, s5
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    .insn r 0x2b, 2, 1, t3, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, t5, t5, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t0, t4, a4
+    .insn r 0x2b, 2, 2, zero, t4, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    .insn r 0x2b, 2, 1, t3, t3, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, t5, t5, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    ld t0, 32(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, t5, t5, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, s4
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, s5
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    .insn r 0x2b, 2, 1, t4, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, s8, s8, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mul t0, t5, a4
+    .insn r 0x2b, 2, 2, zero, t5, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, s8, s8, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    .insn r 0x2b, 2, 1, t4, t4, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, s8, s8, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    ld t0, 40(a1)
+    mul t6, t0, a5
+    .insn r 0x2b, 2, 0, s8, s8, t6
+    mul t6, t0, a6
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, a7
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, s4
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, s5
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, a2
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    mulhu t6, t0, a5
+    .insn r 0x2b, 2, 0, s9, s9, t6
+    mulhu t6, t0, a6
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, a7
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, s4
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, s5
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a2
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    mul t0, s8, a4
+    .insn r 0x2b, 2, 2, zero, s8, s3
+    mul t6, t0, s1
+    .insn r 0x2b, 2, 1, s9, s9, t6
+    mul t6, t0, s2
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mul t6, t0, s6
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mul t6, t0, s7
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mul t6, t0, a3
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    .insn r 0x2b, 2, 1, t5, t5, zero
+    mulhu t6, t0, s0
+    .insn r 0x2b, 2, 0, s9, s9, t6
+    mulhu t6, t0, s1
+    .insn r 0x2b, 2, 1, t1, t1, t6
+    mulhu t6, t0, s2
+    .insn r 0x2b, 2, 1, t2, t2, t6
+    mulhu t6, t0, s6
+    .insn r 0x2b, 2, 1, t3, t3, t6
+    mulhu t6, t0, s7
+    .insn r 0x2b, 2, 1, t4, t4, t6
+    mulhu t6, t0, a3
+    .insn r 0x2b, 2, 1, t5, t5, t6
+    sd s9, 0(a0)
+    sd t1, 8(a0)
+    sd t2, 16(a0)
+    sd t3, 24(a0)
+    sd t4, 32(a0)
+    sd t5, 40(a0)
+    ld s0, 0(sp)
+    ld s1, 8(sp)
+    ld s2, 16(sp)
+    ld s3, 24(sp)
+    ld s4, 32(sp)
+    ld s5, 40(sp)
+    ld s6, 48(sp)
+    ld s7, 56(sp)
+    ld s8, 64(sp)
+    ld s9, 72(sp)
+    addi sp, sp, 80
+    ret
+.size bp_limb_montgomery6, .-bp_limb_montgomery6
 .option pop

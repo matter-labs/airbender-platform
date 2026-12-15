@@ -87,9 +87,79 @@ def function(n, reduce):
     body.append(f'.size {name}, .-{name}')
     return '\n'.join(body)
 
-def run_product(text, n, a, b, in_place):
+def montgomery(n):
+    """Integrated Montgomery multiplication with a rotating (n+1)-word accumulator.
+
+    For a,b < 2p and 4p < B^n, B = 2^64, t starts at zero and stays
+    below b+p. Thus t + a_i*b + m*p < B*(b+p) < B^(n+1). Dropping the
+    cancelled word divides by B. The last t is below 2p since ab < pB^n.
+    """
+    name = f'bp_limb_montgomery{n}'
+    body = [f'.section .text.{name},"ax"',f'.global {name}',f'.hidden {name}',f'.type {name},@function',f'{name}:']
+    def emit(instruction):
+        body.append('    ' + instruction)
+
+    if n == 4:
+        r = window[:5]
+        b = "a5 a6 a7 a2".split()
+        p = "s0 s1 s2 a3".split()
+        saved = 4
+    else:
+        assert n == 6
+        r = "t1 t2 t3 t4 t5 s8 s9".split()
+        b = "a5 a6 a7 s4 s5 a2".split()
+        p = "s0 s1 s2 s6 s7 a3".split()
+        saved = 10
+    emit(f'addi sp, sp, -{8*saved}')
+    for i in range(saved):
+        emit(f'sd s{i}, {8*i}(sp)')
+    for j in range(n):
+        emit(f'ld {b[j]}, {8*j}(a2)')
+        emit(f'ld {p[j]}, {8*j}(a3)')
+    emit('li s3, 1')
+
+    def add(j, operand, first=False, clear=False):
+        src = 'zero' if clear else r[j]
+        emit(f'.insn r 0x2b, 2, {int(not first)}, {r[j]}, {src}, {operand}')
+
+    for i in range(n):
+        emit(f'ld t0, {8*i}(a1)')
+        for j in range(n):
+            if i == 0:
+                emit(f'mul {r[j]}, t0, {b[j]}')
+            else:
+                emit(f'mul t6, t0, {b[j]}')
+                add(j, 't6', first=j == 0)
+        if i:
+            add(n, 'zero', clear=True)
+        for j in range(n):
+            emit(f'mulhu t6, t0, {b[j]}')
+            add(j+1, 't6', first=j == 0, clear=i == 0 and j == n - 1)
+        emit(f'mul t0, {r[0]}, a4')
+        # m*p[0] cancels r[0]. The carry is one iff r[0] is nonzero.
+        emit(f'.insn r 0x2b, 2, 2, zero, {r[0]}, s3')
+        for j in range(1, n):
+            emit(f'mul t6, t0, {p[j]}')
+            add(j, 't6')
+        add(n, 'zero')
+        for j in range(n):
+            emit(f'mulhu t6, t0, {p[j]}')
+            add(j+1, 't6', first=j == 0)
+        r = r[1:] + r[:1]
+    for i in range(n):
+        emit(f'sd {r[i]}, {8*i}(a0)')
+    for i in range(saved):
+        emit(f'ld s{i}, {8*i}(sp)')
+    emit(f'addi sp, sp, {8*saved}')
+    emit('ret')
+    body.append(f'.size {name}, .-{name}')
+    return '\n'.join(body)
+
+
+def run_product(text, n, a, b, in_place, modulus=None):
     """Executes bp_limb_product{n} of the written file on a memory of 64-bit words"""
-    body = re.search(rf'^bp_limb_product{n}:\n(.*?)^\.size', text, re.S | re.M).group(1)
+    name = f'bp_limb_product{n}' if modulus is None else f'bp_limb_montgomery{n}'
+    body = re.search(rf'^{name}:\n(.*?)^\.size', text, re.S | re.M).group(1)
     mask = (1 << 64) - 1
     memory = {}
     dst = 0x1000
@@ -99,6 +169,10 @@ def run_product(text, n, a, b, in_place):
         memory[b_at + 8 * i] = b >> (64 * i) & mask
     callee_saved = {f's{i}': 0xDEAD0000 + i for i in range(12)}
     registers = {'zero': 0, 'sp': 0x8000, 'a0': dst, 'a1': a_at, 'a2': b_at, **callee_saved}
+    if modulus is not None:
+        registers.update(a3=0x4000, a4=pow(-modulus, -1, 1 << 64))
+        for i in range(n):
+            memory[0x4000 + 8*i] = modulus >> (64*i) & mask
     flag = None
     returned = False
 
@@ -116,7 +190,9 @@ def run_product(text, n, a, b, in_place):
         if mnemonic == 'ret':
             returned = True
             continue
-        if mnemonic == 'ld':
+        if mnemonic == 'li':
+            value = int(fields[1])
+        elif mnemonic == 'ld':
             value = memory[address(fields[1])]
         elif mnemonic == 'sd':
             memory[address(fields[1])] = registers[fields[0]]
@@ -129,6 +205,10 @@ def run_product(text, n, a, b, in_place):
         else:
             assert mnemonic == '.insn' and fields[:2] == ['r 0x2b', '2'], line
             function = int(fields[2])
+            if function == 2:
+                assert fields[3] == 'zero'
+                flag = int(registers[fields[4]] >= registers[fields[5]])
+                continue
             assert function in (0, 1), line
             fields = fields[3:]
             if function == 1:
@@ -139,7 +219,7 @@ def run_product(text, n, a, b, in_place):
         registers[fields[0]] = value & mask
     assert returned and registers['sp'] == 0x8000
     assert all(registers[name] == value for name, value in callee_saved.items()), 'a saved register is not restored'
-    return sum(memory[dst + 8 * i] << (64 * i) for i in range(2 * n))
+    return sum(memory[dst + 8 * i] << (64 * i) for i in range(2 * n if modulus is None else n))
 
 
 def check():
@@ -147,6 +227,20 @@ def check():
     text = path.read_text()
     assert text == render(), 'limb_product.S is not what this generator writes'
     random.seed(0xB1B)
+    for n, prime in (
+        (4, 21888242871839275222246405745257275088696311157297823662689037894645226208583),
+        (6, 4002409555221667393417789825735904156556882819939007885332058136124031650490837864442687629129015664037894272559787),
+    ):
+        R = 1 << (64*n)
+        for p in (prime, (R >> 2) - 1, (R >> 7) + 1):
+            edges = [0, 1, p-1, p, p+1, 2*p-1, (1 << 64)-1, R >> 64]
+            cases = [(a, b) for a in edges for b in edges]
+            cases += [(random.randrange(2*p), random.randrange(2*p)) for _ in range(3000)]
+            inverse = pow(R, -1, p)
+            for a,b in cases:
+                t = run_product(text, n, a, b, False, p)
+                assert t < 2*p and t % p == a*b*inverse % p, (p, a, b, t)
+            print(f'bp_limb_montgomery{n}: {len(cases)} cases, p = {p}')
     for n in (4, 6):
         top = (1 << (64 * n)) - 1
         edges = [0, 1, top, top - 1, 1 << (64 * n - 1), (1 << 64) - 1, top ^ ((1 << 64) - 1)]
@@ -160,7 +254,7 @@ def check():
 
 def render():
     return ('// Generated by gen_limb_product.py.\n.option push\n.option arch, +zmmul\n'+
-        '\n\n'.join(function(n, reduce) for n in (4,6) for reduce in (False,True))+'\n.option pop\n')
+        '\n\n'.join(function(n, reduce) for n in (4,6) for reduce in (False,True))+'\n\n'+montgomery(4)+'\n\n'+montgomery(6)+'\n.option pop\n')
 
 
 if __name__=='__main__':

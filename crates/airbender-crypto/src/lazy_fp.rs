@@ -308,6 +308,29 @@ impl<const N: usize> Wide<N> {
 /// `a b / R mod p`, canonical, for operands below `2 p`: the Montgomery product
 #[inline(always)]
 pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
+    #[cfg(binbender_carry_ops)]
+    if N == 4 || N == 6 {
+        let product = if N == 4 {
+            crate::limb_carry::bp_limb_montgomery4
+        } else {
+            crate::limb_carry::bp_limb_montgomery6
+        };
+        let mut out = MaybeUninit::<[u64; N]>::uninit();
+        // SAFETY: the routine reads N limbs per input and initializes all N
+        // limbs of the output. Params ensures 4p < R.
+        let t = unsafe {
+            product(
+                out.as_mut_ptr().cast(),
+                a.as_ptr(),
+                b.as_ptr(),
+                params.p.as_ptr(),
+                params.inv,
+            );
+            out.assume_init()
+        };
+        let (reduced, borrow) = crate::limb_carry::sub(t, &params.p);
+        return if borrow { t } else { reduced };
+    }
     Wide::product_into(&mut MaybeUninit::uninit(), a, b).reduce_in_place(params)
 }
 
