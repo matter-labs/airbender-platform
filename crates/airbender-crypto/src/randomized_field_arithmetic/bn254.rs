@@ -161,6 +161,12 @@ pub(crate) const fn answer_elements(pairs: usize, witness: bool) -> usize {
         + super::schedule::quotient_len(&STEPS, pairs, witness)
 }
 
+#[cfg(any(feature = "oracle_implementations", test))]
+std::thread_local! {
+    /// The trace of a loop between its two queries, which come from one thread
+    static KEPT: super::prover::Slot<FqConfig, N> = const { super::prover::Slot::new() };
+}
+
 /// The oracle's answer to one of the two queries of [`miller_loop_normalized`]
 ///
 /// # Safety
@@ -173,7 +179,9 @@ pub(crate) unsafe fn answer(
     responses: &mut crate::oracle_common::Responses,
 ) {
     // SAFETY: the request of these ops is of a `ChunkLines` (`miller_loop_normalized`)
-    unsafe { super::answer::<FqConfig, N, ChunkLines<'_>>(&CURVE, operand, quotient, responses) }
+    KEPT.with(|kept| unsafe {
+        super::answer::<FqConfig, N, ChunkLines<'_>>(&CURVE, kept, operand, quotient, responses)
+    })
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]
@@ -266,6 +274,48 @@ mod tests {
                 assert_eq!(checked, pairs.computed(initial));
             }
         }
+    }
+
+    /// The quotient query takes the trace in the slot only if it is the one of its loop:
+    /// with a trace of another statement there it computes its own
+    #[test]
+    fn a_trace_of_another_statement_is_not_taken() {
+        use super::super::prover::{Kept, Trace};
+        let d = dense(7);
+        let c = d.inverse().unwrap();
+        let pairs = Pairs::new(&[(3, 5), (11, 13)]);
+        let mut replaced = 0;
+        let mut replace = |op: FieldHintOp, _: usize, _: &mut Vec<u32>| {
+            if op == OPS[0] {
+                // the oracle answers on the thread of its querier, this one
+                KEPT.with(|kept| {
+                    kept.put(Kept {
+                        key: std::vec![[0; N]],
+                        trace: Trace::empty(),
+                    })
+                });
+                replaced += 1;
+            }
+        };
+        let checked = pairs.checked(&mut probing_oracle(OPS, &mut replace), Some((&d, &c)));
+        assert_eq!(checked, pairs.computed(Some((&d, &c))));
+        assert_eq!(replaced, 1);
+    }
+
+    /// The slot is the thread's own: a trace left on one thread is not there on another
+    #[test]
+    fn the_kept_trace_is_of_its_thread() {
+        use super::super::prover::{Kept, Trace};
+        let key = [[1u64; N]];
+        KEPT.with(|kept| {
+            kept.put(Kept {
+                key: key.to_vec(),
+                trace: Trace::empty(),
+            })
+        });
+        let elsewhere = std::thread::spawn(move || KEPT.with(|kept| kept.take(&key).is_some()));
+        assert!(!elsewhere.join().unwrap());
+        assert!(KEPT.with(|kept| kept.take(&key).is_some()));
     }
 
     fn run_with(oracle: &mut impl MemoryOracle) -> Fq12 {

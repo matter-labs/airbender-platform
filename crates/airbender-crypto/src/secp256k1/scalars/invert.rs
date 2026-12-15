@@ -95,7 +95,8 @@ impl Scalar {
         }
     }
 
-    /// The inverse in variable time (safegcd on 64-bit, else the addition chain); zero for zero
+    /// The inverse in variable time (`field_inverse` on 64-bit, else the addition chain); zero
+    /// for zero
     #[cfg(any(target_pointer_width = "64", test))]
     pub fn invert_vartime(&self) -> Self {
         #[cfg(target_pointer_width = "32")]
@@ -114,16 +115,11 @@ impl Scalar {
                 0xFFFF_FFFF_FFFF_FFFE,
                 0xFFFF_FFFF_FFFF_FFFF,
             ];
-            let be = self.to_repr();
-            let words: [u64; 4] = core::array::from_fn(|i| {
-                u64::from_be_bytes(be[24 - 8 * i..32 - 8 * i].try_into().expect("8 bytes"))
-            });
-            let inverse = crate::field_inverse::inverse_words(words, ORDER);
-            let mut bytes = [0u8; 32];
-            for (i, word) in inverse.iter().enumerate() {
-                bytes[24 - 8 * i..32 - 8 * i].copy_from_slice(&word.to_be_bytes());
-            }
-            Self::from_be_bytes_checked(&bytes).expect("below the order")
+            // limbs in and out: no bytes between, and the inverse is checked to be below the
+            // order as any limbs taken for a scalar are
+            let inverse =
+                crate::field_inverse::inverse_words::<256, 4>(self.integer_limbs(), ORDER);
+            Self::from_canonical_limbs(inverse).expect("below the order")
         }
     }
 }

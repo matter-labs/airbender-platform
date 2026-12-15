@@ -151,6 +151,12 @@ pub(crate) const fn answer_elements(pairs: usize, witness: bool) -> usize {
         + super::schedule::quotient_len(&STEPS, pairs, witness)
 }
 
+#[cfg(any(feature = "oracle_implementations", test))]
+std::thread_local! {
+    /// The trace of a loop between its two queries, which come from one thread
+    static KEPT: super::prover::Slot<FqConfig, N> = const { super::prover::Slot::new() };
+}
+
 /// The oracle's answer to one of the two queries of [`kzg_miller_loop`]
 ///
 /// # Safety
@@ -163,7 +169,9 @@ pub(crate) unsafe fn answer(
     responses: &mut crate::oracle_common::Responses,
 ) {
     // SAFETY: the request of these ops is of a `KzgLines` (`kzg_miller_loop`)
-    unsafe { super::answer::<FqConfig, N, KzgLines>(&CURVE, operand, quotient, responses) }
+    KEPT.with(|kept| unsafe {
+        super::answer::<FqConfig, N, KzgLines>(&CURVE, kept, operand, quotient, responses)
+    })
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]

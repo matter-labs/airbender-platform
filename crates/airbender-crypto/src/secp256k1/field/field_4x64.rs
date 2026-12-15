@@ -745,8 +745,8 @@ impl FieldElement4x64 {
         }
     }
 
-    /// `self^(p - 2)`, the inverse (zero for zero) by multiplications only: what the machine of
-    /// the RV64 Binbender guest can do, as the safegcd needs signed double-width products
+    /// `self^(p - 2)`, the inverse (zero for zero) by multiplications only: what the RV64
+    /// Binbender guest runs, as the Euclidean algorithm of `field_inverse` divides words
     #[cfg_attr(not(any(binbender_guest, test)), allow(dead_code))]
     pub(super) fn invert_by_exponentiation_in_place(&mut self) {
         let x1 = *self;
@@ -808,7 +808,7 @@ impl FieldElement4x64 {
 
         #[cfg(not(binbender_guest))]
         {
-            self.0 = crate::field_inverse::inverse_words(
+            self.0 = crate::field_inverse::inverse_words::<256, 4>(
                 canonical(&self.0),
                 [P0, u64::MAX, u64::MAX, u64::MAX],
             );

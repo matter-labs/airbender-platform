@@ -243,7 +243,8 @@ impl<T, const K: usize> AsFlattenedMutUninit<T> for [MaybeUninit<[T; K]>] {
 }
 
 /// The oracle's side of the two queries: the answer to the request of `operand`, its
-/// accumulators or (with `quotient`) its quotient. The querier is in this process (the request
+/// accumulators or (with `quotient`) its quotient. The trace of the loop is computed for the
+/// first and left in `kept` (the slot of the curve on this thread) for the second. The querier is in this process (the request
 /// holds addresses of its values); the answer is field elements, written as every other one.
 ///
 /// # Safety
@@ -253,6 +254,7 @@ impl<T, const K: usize> AsFlattenedMutUninit<T> for [MaybeUninit<[T; K]>] {
 #[cfg(any(feature = "oracle_implementations", test))]
 pub(crate) unsafe fn answer<T, const N: usize, L>(
     curve: &Curve<N>,
+    kept: &prover::Slot<T, N>,
     operand: &crate::oracle_common::Operand,
     quotient: bool,
     responses: &mut crate::oracle_common::Responses,
@@ -276,7 +278,12 @@ pub(crate) unsafe fn answer<T, const N: usize, L>(
         lines,
         witness: witness.map(|[start, inverse]| [start, inverse]),
     };
-    let trace = prover::Trace::<T, N>::new(&statement);
+    // the trace of the accumulators query is the one of the quotient query that follows it
+    let key = prover::key(&statement);
+    let trace = quotient
+        .then(|| kept.take(&key))
+        .flatten()
+        .unwrap_or_else(|| prover::Trace::<T, N>::new(&statement));
     let mut write = |element: &[u64; N]| {
         responses.write(&Base::<T, N>::new_unchecked(ark_ff::BigInt(*element)));
     };
@@ -288,6 +295,7 @@ pub(crate) unsafe fn answer<T, const N: usize, L>(
             .for_each(&mut write);
     } else {
         trace.committed.as_flattened().iter().for_each(&mut write);
+        kept.put(prover::Kept { key, trace });
     }
 }
 

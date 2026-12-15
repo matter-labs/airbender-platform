@@ -89,17 +89,69 @@
 
 use ark_ff::Field;
 
+/// The products of the exponentiations of the witness: those of this crate's tower
+/// (`extension_tower`, cheaper than the operators of the field type), for the two fields the
+/// witnesses are in
+pub trait Products: Field {
+    /// `self *= by`
+    fn tower_mul(&mut self, by: &Self);
+
+    /// `self = self²`
+    fn tower_square(&mut self);
+
+    /// `self^exponent` (limbs least significant first), by squaring and multiplying
+    fn power(&self, exponent: &[u64]) -> Self {
+        let mut result = Self::one();
+        let mut started = false;
+        for bit in (0..64 * exponent.len()).rev() {
+            if started {
+                result.tower_square();
+            }
+            if (exponent[bit / 64] >> (bit % 64)) & 1 == 1 {
+                result.tower_mul(self);
+                started = true;
+            }
+        }
+        result
+    }
+}
+
+macro_rules! tower_products {
+    ($field:ty) => {
+        impl Products for $field {
+            #[inline(always)]
+            fn tower_mul(&mut self, by: &Self) {
+                crate::extension_tower::fp12_mul_assign(self, by);
+            }
+
+            #[inline(always)]
+            fn tower_square(&mut self) {
+                crate::extension_tower::fp12_square_in_place(self);
+            }
+        }
+    };
+}
+tower_products!(crate::bn254::Fq12);
+tower_products!(crate::bls12_381::Fq12);
+
+/// The Frobenius images of one table of [`FrobeniusPowers`]
+const GROUP: usize = 6;
+/// The entries of a table: the products of the subsets of its images
+const SUBSETS: usize = 1 << GROUP;
+
 /// Exponentiation by exponents in base `p` (`e = Σ digits[i] p^i`, the least significant digit
 /// first): `f^e = Π (f^(p^i))^(digits[i])`, where the Frobenius images `f^(p^i)` take the place
 /// of the powers of `p`. The twelve exponentiations run together, left to right over the bits
-/// of the digits: one squaring per bit, and one multiplication per group of four images by
-/// the tabulated product of those whose digit has the bit set.
-pub struct FrobeniusPowers<F: Field> {
-    /// `tables[t][subset]` is the product of the images `4 t + b` for the bits `b` of `subset`
-    tables: [[F; 16]; 3],
+/// of the digits: one squaring per bit, and one multiplication per group of six images by
+/// the tabulated product of those whose digit has the bit set. (Two tables of 64 products:
+/// 114 multiplications to fill them and two per bit. Three tables of 16 take 33 and three
+/// per bit, which is more from 81 bits on; the digits have 254 and 381.)
+pub struct FrobeniusPowers<F: Products> {
+    /// `tables[t][subset]` is the product of the images `6 t + b` for the bits `b` of `subset`
+    tables: [[F; SUBSETS]; 2],
 }
 
-impl<F: Field> FrobeniusPowers<F> {
+impl<F: Products> FrobeniusPowers<F> {
     pub fn new(f: &F) -> Self {
         let images: [F; 12] = core::array::from_fn(|power| {
             let mut image = *f;
@@ -107,14 +159,16 @@ impl<F: Field> FrobeniusPowers<F> {
             image
         });
         let tables = core::array::from_fn(|group| {
-            let mut table = [F::one(); 16];
-            for subset in 1..16usize {
-                let image = &images[4 * group + subset.trailing_zeros() as usize];
+            let mut table = [F::one(); SUBSETS];
+            for subset in 1..SUBSETS {
+                let image = &images[GROUP * group + subset.trailing_zeros() as usize];
                 let rest = subset & (subset - 1);
                 table[subset] = if rest == 0 {
                     *image
                 } else {
-                    table[rest] * image
+                    let mut product = table[rest];
+                    product.tower_mul(image);
+                    product
                 };
             }
             table
@@ -125,7 +179,7 @@ impl<F: Field> FrobeniusPowers<F> {
     /// The product of all twelve images, `f^(1 + p + ... + p^11)`: the norm of `f` to the
     /// prime field (as an element of `F`)
     pub fn norm(&self) -> F {
-        self.tables[0][15] * self.tables[1][15] * self.tables[2][15]
+        self.tables[0][SUBSETS - 1] * self.tables[1][SUBSETS - 1]
     }
 
     /// `f^e` for `e = Σ digits[i] p^i`
@@ -134,15 +188,15 @@ impl<F: Field> FrobeniusPowers<F> {
         let mut started = false;
         for bit in (0..64 * N).rev() {
             if started {
-                result.square_in_place();
+                result.tower_square();
             }
             for (group, table) in self.tables.iter().enumerate() {
-                let subset = (0..4).fold(0usize, |subset, image| {
-                    let digit = &digits[4 * group + image];
+                let subset = (0..GROUP).fold(0usize, |subset, image| {
+                    let digit = &digits[GROUP * group + image];
                     subset | ((((digit[bit / 64] >> (bit % 64)) & 1) as usize) << image)
                 });
                 if subset != 0 {
-                    result *= &table[subset];
+                    result.tower_mul(&table[subset]);
                     started = true;
                 }
             }
@@ -159,7 +213,7 @@ pub mod bn254 {
     //! then `c = (f ω^i)^(1 / (r m))` (exponentiations by `r^-1 mod h`, `m^-1 mod h`) followed
     //! by a cube root (a Tonelli-Shanks variant, Alg. 4 of the paper), so that
     //! `c^(3 r m) = f ω^i`. The same construction as gnark's `finalExpWitness` for BN254.
-    use super::FrobeniusPowers;
+    use super::{FrobeniusPowers, Products};
     use crate::bn254::{Fq, Fq12, Fq2, Fq6};
     use ark_ff::{Field, One, Zero};
 
@@ -606,19 +660,13 @@ pub mod bn254 {
     /// `EXP2 mod 27`: the exponent of a 27-th root of unity is taken modulo its order
     pub const EXP2_MOD_27: &[u64] = &[0xe];
 
-    /// Whether the element of the images `powers` is a cubic residue, `f^EXP1 = 1`: every
-    /// digit of `EXP1 = (p^12 - 1) / 3` in base `p` is `(p - 1) / 3`, so `f^EXP1` is the norm
-    /// of `f` to `Fp` raised to `(p - 1) / 3`, an exponentiation in the prime field
-    fn is_cubic_residue(powers: &FrobeniusPowers<Fq12>) -> bool {
-        let norm = powers.norm();
-        debug_assert!(
-            norm.c1.is_zero()
-                && norm.c0.c1.is_zero()
-                && norm.c0.c2.is_zero()
-                && norm.c0.c0.c1.is_zero(),
-            "the norm is in the prime field"
-        );
-        norm.c0.c0.c0.pow(EXP1_BASE_P[0]).is_one()
+    /// Whether `f` is a cubic residue, `f^EXP1 = 1`: every digit of `EXP1 = (p^12 - 1) / 3` in
+    /// base `p` is `(p - 1) / 3`, so `f^EXP1` is the norm of `f` to `Fp` raised to
+    /// `(p - 1) / 3`, an exponentiation in the prime field. The norm is taken down the tower
+    /// (it is the product of the twelve Frobenius images, [`FrobeniusPowers::norm`]).
+    fn is_cubic_residue(f: &Fq12) -> bool {
+        let norm: Fq = f.norm().norm().norm();
+        norm.pow(EXP1_BASE_P[0]).is_one()
     }
 
     /// `c^λ` for `λ = 6x + 2 + p - p^2 + p^3`, with `d = c^-1` for the negative term
@@ -628,7 +676,11 @@ pub mod bn254 {
             image.frobenius_map_in_place(power);
             image
         };
-        c.pow(SIX_X_PLUS_2) * frobenius(c, 1) * frobenius(d, 2) * frobenius(c, 3)
+        let mut power = c.power(SIX_X_PLUS_2);
+        power.tower_mul(&frobenius(c, 1));
+        power.tower_mul(&frobenius(d, 2));
+        power.tower_mul(&frobenius(c, 3));
+        power
     }
 
     /// A 27-th root of unity in `Fp6` (`(0, c010, c011, 0, 0, 0)` in the tower), necessarily a
@@ -671,50 +723,45 @@ pub mod bn254 {
         // the power of ω that makes f ω^i a cubic residue
         let mut scaled = *f;
         let mut scaling = Fq12::one();
-        let mut powers = FrobeniusPowers::new(&scaled);
         let mut is_cube = false;
         for _ in 0..3 {
-            if is_cubic_residue(&powers) {
+            if is_cubic_residue(&scaled) {
                 is_cube = true;
                 break;
             }
-            scaled *= &omega;
-            scaling *= &omega;
-            powers = FrobeniusPowers::new(&scaled);
+            scaled.tower_mul(&omega);
+            scaling.tower_mul(&omega);
         }
         if !is_cube {
             return None;
         }
         // (r m)-th root: one exponentiation by `R_INV M_INV mod h`, as the order of the scaled
         // identity divides `h` (for anything else the last check below fails)
-        let root = powers.pow(&RM_INV_BASE_P);
+        let root = FrobeniusPowers::new(&scaled).pow(&RM_INV_BASE_P);
         // cube root, Tonelli-Shanks with 3^3 | p^12 - 1 (Alg. 4 of the paper, as in gnark):
         // x^3 / root has order 3^t, t <= 3, and the candidate is corrected by ω^EXP2 until
         // t = 0
         let root_inv = root.inverse()?;
         let mut x = FrobeniusPowers::new(&root).pow(&EXP2_BASE_P);
         // the order of ω is 27
-        let omega_exp2 = omega.pow(EXP2_MOD_27);
-        let order = |x: &Fq12| -> Option<u32> {
-            let mut x3 = x.square() * x * root_inv;
-            let mut t = 0;
-            while !x3.is_one() {
-                if t == 3 {
-                    return None;
-                }
-                t += 1;
-                x3 = x3.square() * x3;
-            }
-            Some(t)
-        };
-        // the candidate is off by a 27-th root of unity: at most 26 steps through the coset
+        let omega_exp2 = omega.power(EXP2_MOD_27);
+        // the candidate is off by a 27-th root of unity: at most 26 steps through the coset,
+        // with `x^3 / root` kept along (a step multiplies it by the cube of the correction)
+        let mut error = x;
+        error.tower_square();
+        error.tower_mul(&x);
+        error.tower_mul(&root_inv);
+        let mut step = omega_exp2;
+        step.tower_square();
+        step.tower_mul(&omega_exp2);
         let mut found = false;
         for _ in 0..27 {
-            if order(&x)? == 0 {
+            if error.is_one() {
                 found = true;
                 break;
             }
-            x *= &omega_exp2;
+            x.tower_mul(&omega_exp2);
+            error.tower_mul(&step);
         }
         if !found {
             return None;
@@ -726,7 +773,8 @@ pub mod bn254 {
         // f s = c^λ must hold; it does for an identity, and never for anything else
         let s = scaling.c0;
         let d = c.inverse()?;
-        if *f * Fq12::new(s, Fq6::zero()) != pow_lambda(&c, &d) {
+        // `scaled` is `f s`
+        if scaled != pow_lambda(&c, &d) {
             return None;
         }
         Some((c, d, s))
@@ -764,7 +812,7 @@ pub mod bls12_381 {
     //! parts of `f` of order dividing `POLY` and `27`, so that `f s` has order dividing `FEF`,
     //! and then `c = (f s)^(λ^-1 mod FEF)` gives `c^λ = f s`. The same construction as gnark's
     //! `finalExpWitness` for BLS12-381.
-    use super::FrobeniusPowers;
+    use super::{FrobeniusPowers, Products};
     use crate::bls12_381::{Fq12, Fq6};
     use ark_ff::{Field, One, Zero};
 
@@ -1205,7 +1253,8 @@ pub mod bls12_381 {
     pub(super) fn pow_lambda(c: &Fq12) -> Fq12 {
         let mut image = *c;
         image.frobenius_map_in_place(1);
-        image * c.pow(U_ABS)
+        image.tower_mul(&c.power(U_ABS));
+        image
     }
 
     /// The witness `(d = c^-1, s)` of `f`, the product of the Miller functions `f_|u|` over all
@@ -1218,14 +1267,14 @@ pub mod bls12_381 {
         // `f^FEF` once: both parts below are short powers of it (`E27F = 27 FEF`,
         // `EPF = POLY FEF`)
         let reduced = FrobeniusPowers::new(f).pow(&FEF_BASE_P);
-        let root = reduced.pow([27u64]);
+        let root = reduced.power(&[27u64]);
         let root_poly_inverse = if root.is_one() {
             Fq12::one()
         } else {
-            root.pow(E27F_NEG_INV_MOD_POLY)
+            root.power(E27F_NEG_INV_MOD_POLY)
         };
         // 2. the 27-th root part: root = f^(POLY FEF) has order 3^k, k <= 3
-        let root = reduced.pow(POLY);
+        let root = reduced.power(POLY);
         let root_27th_inverse = if root.is_one() {
             Fq12::one()
         } else {
@@ -1236,21 +1285,25 @@ pub mod bls12_381 {
                     return None;
                 }
                 order += 1;
-                r = r.square() * r;
+                let base = r;
+                r.tower_square();
+                r.tower_mul(&base);
             }
             let exponent = match order {
                 1 => EPF_NEG_INV_MOD_3,
                 2 => EPF_NEG_INV_MOD_9,
                 _ => EPF_NEG_INV_MOD_27,
             };
-            root.pow(exponent)
+            root.power(exponent)
         };
-        let scaling = root_poly_inverse * root_27th_inverse;
+        let mut scaling = root_poly_inverse;
+        scaling.tower_mul(&root_27th_inverse);
         if !scaling.c1.is_zero() {
             return None;
         }
         // 3. f s has order dividing FEF, coprime to λ
-        let scaled = *f * scaling;
+        let mut scaled = *f;
+        scaled.tower_mul(&scaling);
         let c = FrobeniusPowers::new(&scaled).pow(&LAMBDA_INV_MOD_FEF_BASE_P);
         // f s = c^λ must hold; it does for an identity, and never for anything else
         if pow_lambda(&c) != scaled {
@@ -1530,6 +1583,14 @@ mod tests {
                 f.pow(bn254::EXP1),
                 "norm"
             );
+            // the norm down the tower is the product of the images
+            let norm: crate::bn254::Fq = f.norm().norm().norm();
+            assert_eq!(
+                crate::bn254::Fq12::from_base_prime_field(norm),
+                powers.norm(),
+                "norm down the tower"
+            );
+            assert_eq!(f.power(bn254::EXP1), f.pow(bn254::EXP1), "power");
             let inverse = f.inverse().unwrap();
             assert_eq!(
                 bn254::pow_lambda(&f, &inverse),

@@ -57,7 +57,9 @@ impl Divider<Fq2> for Computing<'_> {
         fraction: &mut [Fq2; 2],
         quotient: &'a mut MaybeUninit<Fq2>,
     ) -> &'a mut Fq2 {
-        let inverse = fraction[1].inverse().expect("the denominator is not zero");
+        // the prover's inversion, off the guest
+        let inverse =
+            crate::field_inverse::inverse(&fraction[1]).expect("the denominator is not zero");
         let quotient = quotient.write(fraction[0] * inverse);
         self.out[self.next] = *quotient;
         self.next += 1;

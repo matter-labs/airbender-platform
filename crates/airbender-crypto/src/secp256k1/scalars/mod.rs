@@ -88,10 +88,36 @@ impl Scalar {
 
     /// The scalar of the 64-bit limbs of an integer, least significant first, `None` if it is
     /// not below the order
-    #[cfg(all(target_pointer_width = "64", not(bigint_delegation)))]
+    #[cfg(any(target_pointer_width = "64", test))]
     #[inline(always)]
     pub fn from_canonical_limbs(limbs: [u64; 4]) -> Option<Self> {
-        ScalarInner::from_canonical_limbs(limbs).map(Self)
+        #[cfg(any(bigint_delegation, target_pointer_width = "64"))]
+        {
+            ScalarInner::from_canonical_limbs(limbs).map(Self)
+        }
+        #[cfg(not(any(bigint_delegation, target_pointer_width = "64")))]
+        {
+            let mut bytes = [0u8; 32];
+            for (i, limb) in limbs.iter().enumerate() {
+                bytes[24 - 8 * i..32 - 8 * i].copy_from_slice(&limb.to_be_bytes());
+            }
+            Self::from_be_bytes_checked(&bytes)
+        }
+    }
+
+    /// The 64-bit limbs of the scalar as an integer, least significant first: those of the
+    /// representation, or what they stand for in the Montgomery form of the delegated scalars
+    #[cfg(any(target_pointer_width = "64", test))]
+    #[inline(always)]
+    pub(crate) fn integer_limbs(&self) -> [u64; 4] {
+        #[cfg(bigint_delegation)]
+        {
+            self.0.to_integer().limbs()
+        }
+        #[cfg(not(bigint_delegation))]
+        {
+            self.0.limbs()
+        }
     }
 
     /// A non-negative integer below `2^128` in the form `recover::wnaf` reads: the integer form

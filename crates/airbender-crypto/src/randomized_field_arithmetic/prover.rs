@@ -5,7 +5,8 @@ use super::check::{Element, Lines, Statement};
 use super::schedule::{groups, MODULUS_DEGREE, STRIDE};
 use alloc::vec;
 use alloc::vec::Vec;
-use ark_ff::{AdditiveGroup as _, BigInt, Field as _, Fp, MontBackend, MontConfig};
+use ark_ff::{AdditiveGroup as _, BigInt, Field as _, Fp, MontBackend, MontConfig, Zero as _};
+use core::cell::RefCell;
 
 type F<T, const N: usize> = Fp<MontBackend<T, N>, N>;
 
@@ -14,6 +15,7 @@ fn lift<T: MontConfig<N>, const N: usize>(limbs: &[u64; N]) -> F<T, N> {
     Fp::new_unchecked(BigInt(*limbs))
 }
 
+/// The product of two polynomials
 fn multiply<T: MontConfig<N>, const N: usize>(a: &[F<T, N>], b: &[F<T, N>]) -> Vec<F<T, N>> {
     let mut product = vec![F::<T, N>::ZERO; a.len() + b.len() - 1];
     for (i, a) in a.iter().enumerate() {
@@ -22,6 +24,143 @@ fn multiply<T: MontConfig<N>, const N: usize>(a: &[F<T, N>], b: &[F<T, N>]) -> V
         }
     }
     product
+}
+
+/// `a[0] b[0] + a[1] b[1]` with one reduction for the two products
+fn sum_of_two<T: MontConfig<N>, const N: usize>(a: [F<T, N>; 2], b: [F<T, N>; 2]) -> F<T, N> {
+    F::<T, N>::sum_of_products(&a, &b)
+}
+
+/// The product by a polynomial of few terms (a line: one, or a constant, and four more): its
+/// zero coefficients take no part, a coefficient of one adds the other polynomial as it is,
+/// and the others go in pairs, the two products of a coefficient of the result reduced
+/// together
+fn multiply_by_sparse<T: MontConfig<N>, const N: usize>(
+    a: &[F<T, N>],
+    sparse: &[F<T, N>],
+) -> Vec<F<T, N>> {
+    let zero = F::<T, N>::ZERO;
+    let mut product = vec![zero; a.len() + sparse.len() - 1];
+    let mut terms = Vec::with_capacity(sparse.len());
+    for (j, b) in sparse.iter().enumerate() {
+        if *b == F::<T, N>::ONE {
+            for (coefficient, a) in product[j..j + a.len()].iter_mut().zip(a) {
+                *coefficient += a;
+            }
+        } else if !b.is_zero() {
+            terms.push((j, *b));
+        }
+    }
+    for pair in terms.chunks(2) {
+        match pair {
+            [(low, first), (high, second)] => {
+                // `a[k - low] first + a[k - high] second`, where there are such coefficients
+                for k in *low..high + a.len() {
+                    let of_first = if k - low < a.len() { a[k - low] } else { zero };
+                    let of_second = if k >= *high { a[k - high] } else { zero };
+                    product[k] += sum_of_two([of_first, of_second], [*first, *second]);
+                }
+            }
+            [(j, b)] => {
+                for (coefficient, a) in product[*j..j + a.len()].iter_mut().zip(a) {
+                    *coefficient += *a * b;
+                }
+            }
+            _ => unreachable!("a chunk of two"),
+        }
+    }
+    product
+}
+
+/// The square of a polynomial: every product of two different coefficients once (in pairs
+/// reduced together), doubled
+fn square<T: MontConfig<N>, const N: usize>(a: &[F<T, N>]) -> Vec<F<T, N>> {
+    let mut product = vec![F::<T, N>::ZERO; 2 * a.len() - 1];
+    for (k, coefficient) in product.iter_mut().enumerate() {
+        // the pairs `i < j` with `i + j = k`
+        let first = k.saturating_sub(a.len() - 1);
+        let mut i = first;
+        while 2 * (i + 1) < k {
+            *coefficient += sum_of_two([a[i], a[i + 1]], [a[k - i], a[k - i - 1]]);
+            i += 2;
+        }
+        if 2 * i < k {
+            *coefficient += a[i] * a[k - i];
+        }
+        coefficient.double_in_place();
+        if k % 2 == 0 {
+            *coefficient += a[k / 2].square();
+        }
+    }
+    product
+}
+
+/// What a trace is a function of, apart from the curve: the pairs with their points and
+/// every coefficient of their lines, and the witness. A line normalized to one has the mark
+/// (no element: the limbs of an element are below the modulus) for its constant.
+pub(crate) fn key<const N: usize, L: Lines<N>>(statement: &Statement<'_, N, L>) -> Vec<[u64; N]> {
+    const { assert!(N != 0) };
+    let word = |value: usize| {
+        let mut limbs = [0u64; N];
+        limbs[0] = value as u64;
+        limbs
+    };
+    let mark = [u64::MAX; N];
+    let (curve, lines) = (statement.curve, statement.lines);
+    let slots: usize = curve.steps.iter().map(|step| step.lines as usize).sum();
+    let mut key = vec![word(core::ptr::from_ref(curve).addr()), word(lines.pairs())];
+    for pair in 0..lines.pairs() {
+        key.extend(lines.point(pair).map(|factor| *factor));
+        for slot in 0..slots {
+            let (constant, first, second) = lines.line(pair, slot);
+            match constant {
+                Some(constant) => key.extend(constant.map(|part| *part)),
+                None => key.push(mark),
+            }
+            key.extend(first.map(|part| *part));
+            key.extend(second.map(|part| *part));
+        }
+    }
+    match statement.witness {
+        Some(witness) => {
+            for element in witness {
+                key.extend_from_slice(element);
+            }
+        }
+        None => key.push(mark),
+    }
+    key
+}
+
+/// The trace of a loop, with the statement it is of
+pub(crate) struct Kept<T: MontConfig<N>, const N: usize> {
+    pub(crate) key: Vec<[u64; N]>,
+    pub(crate) trace: Trace<T, N>,
+}
+
+/// The place of the trace between the two queries of a loop: the accumulators query leaves it
+/// there and the quotient query takes it, so that it is computed once. Each curve has one per
+/// thread (the two queries of a loop come from one thread, its querier's), so loops answered
+/// on different threads do not meet. A trace that another loop of the thread replaced is
+/// computed again (it is taken only by its own statement, see [`key`]), and a loop that never
+/// asks for its quotient leaves one trace until the next one, or the end of the thread.
+pub(crate) struct Slot<T: MontConfig<N>, const N: usize>(RefCell<Option<Kept<T, N>>>);
+
+impl<T: MontConfig<N>, const N: usize> Slot<T, N> {
+    pub(crate) const fn new() -> Self {
+        Self(RefCell::new(None))
+    }
+
+    /// Leaves the trace, in place of the one that was there
+    pub(crate) fn put(&self, kept: Kept<T, N>) {
+        self.0.replace(Some(kept));
+    }
+
+    /// Takes the trace out, if there is one and it is of the statement of `key`
+    pub(crate) fn take(&self, key: &[[u64; N]]) -> Option<Trace<T, N>> {
+        let kept = self.0.take()?;
+        (kept.key == key).then_some(kept.trace)
+    }
 }
 
 /// The accumulators of a loop, and the quotients of its relations
@@ -33,6 +172,15 @@ pub(crate) struct Trace<T: MontConfig<N>, const N: usize> {
 }
 
 impl<T: MontConfig<N>, const N: usize> Trace<T, N> {
+    /// The trace of no loop
+    #[cfg(test)]
+    pub(crate) fn empty() -> Self {
+        Self {
+            committed: Vec::new(),
+            quotients: Vec::new(),
+        }
+    }
+
     pub(crate) fn new<L: Lines<N>>(statement: &Statement<'_, N, L>) -> Self {
         let curve = statement.curve;
         let xi = lift::<T, N>(&curve.field.xi);
@@ -92,11 +240,11 @@ impl<T: MontConfig<N>, const N: usize> Trace<T, N> {
             let first = STRIDE * group;
             for step in &curve.steps[first..(first + STRIDE).min(curve.steps.len())] {
                 if step.square {
-                    value = multiply(&value, &value);
+                    value = square(&value);
                 }
                 for line_slot in slot..slot + step.lines as usize {
                     for pair in 0..statement.lines.pairs() {
-                        value = multiply(&value, &line(pair, line_slot));
+                        value = multiply_by_sparse(&value, &line(pair, line_slot));
                     }
                 }
                 slot += step.lines as usize;
@@ -145,5 +293,100 @@ impl<T: MontConfig<N>, const N: usize> Trace<T, N> {
             }
         }
         combined.into_iter().map(|c| c.0 .0).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_bn254::FqConfig;
+    use ark_ff::UniformRand;
+
+    type Fq = F<FqConfig, 4>;
+
+    fn polynomial(len: usize, rng: &mut impl ark_std::rand::Rng) -> Vec<Fq> {
+        (0..len).map(|_| Fq::rand(rng)).collect()
+    }
+
+    #[test]
+    fn the_square_is_the_product_by_itself() {
+        let mut rng = ark_std::test_rng();
+        for len in [1, 2, 3, 12, 23, 41, 64] {
+            let a = polynomial(len, &mut rng);
+            assert_eq!(square(&a), multiply(&a, &a));
+        }
+    }
+
+    #[test]
+    fn the_sparse_product_is_the_product() {
+        let mut rng = ark_std::test_rng();
+        for len in [1, 12, 23, 52] {
+            let a = polynomial(len, &mut rng);
+            // a line normalized to one, a line with a constant, a dense factor, one and zero
+            let mut normalized = vec![Fq::ZERO; 10];
+            normalized[0] = Fq::ONE;
+            let mut general = vec![Fq::ZERO; 10];
+            general[0] = Fq::rand(&mut rng);
+            general[6] = Fq::rand(&mut rng);
+            for at in [1, 7, 3, 9] {
+                normalized[at] = Fq::rand(&mut rng);
+                general[at] = Fq::rand(&mut rng);
+            }
+            let dense = polynomial(10, &mut rng);
+            let factors: [Vec<Fq>; 6] = [
+                normalized,
+                general,
+                dense,
+                vec![Fq::ONE],
+                vec![Fq::ZERO; 3],
+                vec![Fq::ZERO, Fq::ONE, Fq::ONE],
+            ];
+            for factor in factors {
+                assert_eq!(multiply_by_sparse(&a, &factor), multiply(&a, &factor));
+            }
+        }
+    }
+
+    /// A trace is taken once, and by its own statement only
+    #[test]
+    fn the_slot_gives_a_trace_to_its_statement_once() {
+        let slot = Slot::<FqConfig, 4>::new();
+        let trace = |mark: u64| Trace::<FqConfig, 4> {
+            committed: vec![[[mark; 4]; 12]],
+            quotients: Vec::new(),
+        };
+        let (first, second) = (vec![[1u64; 4], [2; 4]], vec![[1u64; 4], [3; 4]]);
+        assert!(slot.take(&first).is_none());
+
+        slot.put(Kept {
+            key: first.clone(),
+            trace: trace(7),
+        });
+        assert_eq!(slot.take(&first).unwrap().committed[0][0], [7; 4]);
+        assert!(slot.take(&first).is_none());
+
+        // another statement does not get it, and it is gone then
+        slot.put(Kept {
+            key: first.clone(),
+            trace: trace(7),
+        });
+        assert!(slot.take(&second).is_none());
+        assert!(slot.take(&first).is_none());
+
+        // a later trace replaces an earlier one
+        slot.put(Kept {
+            key: first.clone(),
+            trace: trace(7),
+        });
+        slot.put(Kept {
+            key: second.clone(),
+            trace: trace(8),
+        });
+        assert!(slot.take(&first).is_none());
+        slot.put(Kept {
+            key: second.clone(),
+            trace: trace(8),
+        });
+        assert_eq!(slot.take(&second).unwrap().committed[0][0], [8; 4]);
     }
 }

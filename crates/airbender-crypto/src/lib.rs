@@ -11,10 +11,19 @@
 // Tests use `alloc` too (the oracle side of `hints`).
 // The emulation of the bigint delegation (off `riscv32`) keeps its scratch space per thread
 // (`std::thread_local!`): a host process computes on several threads, the guest on one. The
-// `std` feature links `std` too, for `hints` to tell that a panic is unwinding.
+// `std` feature links `std` too, for `hints` to tell that a panic is unwinding, and so does
+// the oracle side (`oracle_implementations`, a host's), which keeps the trace of a checked
+// Miller loop per thread between the loop's two queries.
 #[cfg(any(feature = "alloc", test))]
 extern crate alloc;
-#[cfg(all(any(feature = "std", emulated_bigint_delegation), not(test)))]
+#[cfg(all(
+    any(
+        feature = "std",
+        feature = "oracle_implementations",
+        emulated_bigint_delegation
+    ),
+    not(test)
+))]
 extern crate std;
 
 // The blake2s delegation is implemented by Airbender's `blake2s_u32` for the 32-bit RISC-V

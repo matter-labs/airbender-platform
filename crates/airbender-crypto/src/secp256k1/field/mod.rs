@@ -13,8 +13,8 @@ mod mod_inv32;
 #[allow(dead_code)]
 #[cfg(any(secp256k1_field_4x64, test))]
 mod field_5x52;
-// Also under `field_inverse`, on every 64-bit target
-#[cfg(any(target_pointer_width = "64", test))]
+// The safegcd of the 5x52 field, built with it
+#[cfg(any(secp256k1_field_4x64, test))]
 pub(crate) mod mod_inv64;
 
 #[cfg(bigint_delegation)]

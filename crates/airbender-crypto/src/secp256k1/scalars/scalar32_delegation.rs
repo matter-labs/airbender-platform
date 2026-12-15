@@ -103,6 +103,15 @@ impl ScalarInner {
         u256::lt(&t.0, &MODULUS).then(|| t.to_representation())
     }
 
+    /// The scalar of the 64-bit limbs of an integer, least significant first, `None` if it is
+    /// not below the order
+    #[cfg_attr(not(any(target_pointer_width = "64", test)), allow(dead_code))]
+    pub(super) fn from_canonical_limbs(limbs: [u64; 4]) -> Option<Self> {
+        let t = Self::from_words(limbs);
+
+        u256::lt(&t.0, &MODULUS).then(|| t.to_representation())
+    }
+
     #[allow(dead_code)] // TODO: to be fixed in `zksync-os/crypto` first
     pub(crate) fn from_k256_scalar(s: k256::Scalar) -> Self {
         // SAFETY: it is reduced, but doesn't use Montgomery form
