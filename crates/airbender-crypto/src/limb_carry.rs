@@ -89,6 +89,31 @@ macro_rules! limb_chain {
     };
 }
 
+/// The low limbs of the difference and the borrow as a mask. SUBC from
+/// zero gives all ones on a borrow and zero otherwise.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+pub(crate) fn sub_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
+    let mut out = [0; 4];
+    let mask: u64;
+    limb_chain!(@asm a, b, out, 2, 3,
+        [".insn r 0x2b, 2, 3, {mask}, zero, zero",] [mask = lateout(reg) mask,];
+        (s1,x1,y1,1),(s2,x2,y2,2),(s3,x3,y3,3));
+    (out, mask)
+}
+
+/// The low limbs of the sum and the carry as a mask.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
+    let mut out = [0; 4];
+    let mask: u64;
+    limb_chain!(@asm a, b, out, 0, 1,
+        [".insn r 0x2b, 2, 1, {mask}, zero, zero", "neg {mask}, {mask}",] [mask = lateout(reg) mask,];
+        (s1,x1,y1,1),(s2,x2,y2,2),(s3,x3,y3,3));
+    (out, mask)
+}
+
 /// The portable chain: `a op= b` limb by limb, and the carry or borrow out
 macro_rules! portable_chain {
     ($a:expr, $b:expr, $overflow:ident) => {{

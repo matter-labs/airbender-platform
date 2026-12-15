@@ -343,7 +343,7 @@ fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
 fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Add);
     #[cfg(binbender_carry_ops)]
-    let ([r0, r1, r2, r3], carry) = crate::limb_carry::add(*a, b);
+    let ([r0, r1, r2, r3], mask) = crate::limb_carry::add_mask(*a, b);
     #[cfg(not(binbender_carry_ops))]
     let ([r0, r1, r2, r3], carry) = {
         let (r0, carry) = a[0].overflowing_add(b[0]);
@@ -352,11 +352,13 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
         let (r3, carry) = adc(a[3], b[3], carry);
         ([r0, r1, r2, r3], carry)
     };
+    #[cfg(not(binbender_carry_ops))]
+    let mask = (carry as u64).wrapping_neg();
     #[cfg(test)]
-    if carry {
+    if mask != 0 {
         hit!(AddCarry);
     }
-    let (r0, overflow) = r0.overflowing_add((carry as u64).wrapping_neg() & C);
+    let (r0, overflow) = r0.overflowing_add(mask & C);
     if overflow {
         hit!(AddSecondCarry);
         return carry_up(r0, r1, r2, r3, 1);
@@ -373,7 +375,7 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Sub);
     #[cfg(binbender_carry_ops)]
-    let ([r0, r1, r2, r3], borrow) = crate::limb_carry::sub(*a, b);
+    let ([r0, r1, r2, r3], mask) = crate::limb_carry::sub_mask(*a, b);
     #[cfg(not(binbender_carry_ops))]
     let ([r0, r1, r2, r3], borrow) = {
         let (r0, borrow) = a[0].overflowing_sub(b[0]);
@@ -382,11 +384,13 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
         let (r3, borrow) = sbb(a[3], b[3], borrow);
         ([r0, r1, r2, r3], borrow)
     };
+    #[cfg(not(binbender_carry_ops))]
+    let mask = (borrow as u64).wrapping_neg();
     #[cfg(test)]
-    if borrow {
+    if mask != 0 {
         hit!(SubBorrow);
     }
-    let (r0, underflow) = r0.overflowing_sub((borrow as u64).wrapping_neg() & C);
+    let (r0, underflow) = r0.overflowing_sub(mask & C);
     if underflow {
         hit!(SubSecondBorrow);
         return borrow_up(r0, r1, r2, r3);
