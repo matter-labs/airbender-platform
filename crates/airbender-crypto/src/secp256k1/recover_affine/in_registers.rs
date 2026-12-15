@@ -103,8 +103,16 @@ fn slope_of_sum(
     }
 }
 
+// Inline the point operations into the witnessed loop to share one register
+// frame. Keep the other multiplication and table setup on shared functions.
 /// `r = 2 r`
+#[cfg_attr(binbender_carry_ops, inline(never))]
 pub(super) fn double<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
+    double_step(r, hooks);
+}
+
+#[cfg_attr(binbender_carry_ops, inline(always))]
+fn double_step<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
     if r.infinity {
         return;
     }
@@ -127,7 +135,19 @@ pub(super) fn double<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
 }
 
 /// `r = r + p`, or `r - p` if `negate`, for the point `p = (x, y)`
+#[cfg_attr(binbender_carry_ops, inline(never))]
 pub(super) fn add<H: Secp256k1Hooks>(
+    r: &mut Affine,
+    x: &FieldElement,
+    y: &FieldElement,
+    negate: bool,
+    hooks: &mut H,
+) {
+    add_step(r, x, y, negate, hooks);
+}
+
+#[cfg_attr(binbender_carry_ops, inline(always))]
+fn add_step<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,
     y: &FieldElement,
@@ -142,7 +162,7 @@ pub(super) fn add<H: Secp256k1Hooks>(
     let (numerator, denominator) = slope_of_sum(&x1, &y1, &x2, y, negate);
     if denominator.is_zero() {
         if numerator.is_zero() {
-            double(r, hooks);
+            double_step(r, hooks);
         } else {
             r.infinity = true;
         }
@@ -159,7 +179,19 @@ pub(super) fn add<H: Secp256k1Hooks>(
 /// `r = 2 r + p`, or `2 r - p` if `negate`, for the point `p = (x, y)`: `(r + p) + r` without the
 /// `y` coordinate of `r + p` (see the documentation of the parent module). The cases it does
 /// not cover (`p` is `r` or `-r`, or `r + p` is `r` or `-r`) are a doubling and an addition.
+#[cfg_attr(binbender_carry_ops, inline(never))]
 pub(super) fn double_and_add<H: Secp256k1Hooks>(
+    r: &mut Affine,
+    x: &FieldElement,
+    y: &FieldElement,
+    negate: bool,
+    hooks: &mut H,
+) {
+    double_and_add_step(r, x, y, negate, hooks);
+}
+
+#[cfg_attr(binbender_carry_ops, inline(always))]
+fn double_and_add_step<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,
     y: &FieldElement,
@@ -173,8 +205,8 @@ pub(super) fn double_and_add<H: Secp256k1Hooks>(
     let (x1, y1, x2) = (r.x, r.y, *x);
     let (numerator, denominator) = slope_of_sum(&x1, &y1, &x2, y, negate);
     if denominator.is_zero() {
-        double(r, hooks);
-        add(r, x, y, negate, hooks);
+        double_step(r, hooks);
+        add_step(r, x, y, negate, hooks);
         return;
     }
     let slope = quotient(numerator, denominator, hooks);
@@ -185,8 +217,8 @@ pub(super) fn double_and_add<H: Secp256k1Hooks>(
     // the slope of (r + p) + r is -(slope + 2 y1 / (x_t - x1))
     let denominator = difference(&x_t, &x1);
     if denominator.is_zero() {
-        double(r, hooks);
-        add(r, x, y, negate, hooks);
+        double_step(r, hooks);
+        add_step(r, x, y, negate, hooks);
         return;
     }
     let negated_slope = sum(&quotient(double_of(&y1), denominator, hooks), &slope);
@@ -242,28 +274,20 @@ fn odd_multiples<H: Secp256k1Hooks>(
 /// the four 64-bit chunks of the scalar of the generator
 const STREAMS: usize = 8;
 
-// RV64I has no count-trailing-zeros instruction. Taking the lowest set bit
-// preserves the order of the additions and therefore of the oracle queries.
-const FIRST: [u8; 1 << STREAMS] = {
-    let mut first = [0; 1 << STREAMS];
-    let mut mask = 1;
-    while mask < first.len() {
-        first[mask] = mask.trailing_zeros() as u8;
-        mask += 1;
-    }
-    first
-};
+// Each active stream takes a nibble. A marker distinguishes stream zero
+// from an empty queue, and the low three bits select its digit.
+const MARK: u32 = 8;
 
 /// The bits of the wNAF digits of a stream: one more than a witnessed coefficient has (a chunk
 /// has 64, and so 65 digits)
 const DIGITS: usize = WITNESS_COEFFICIENT_BITS + 1;
 
-/// The wNAF digits of the streams by bit, and for each bit the set of the streams that have
+/// The wNAF digits of the streams by bit, and for each bit the queue of the streams that have
 /// one: the multiplication looks at a bit once, and at its digits only if there are any. A
-/// digit is written only where its stream is in the set, and read only there.
+/// digit is written only where its stream is queued, and read only there.
 struct Schedule {
     digits: [[MaybeUninit<WnafDigit>; STREAMS]; DIGITS],
-    streams: [u8; DIGITS],
+    streams: [u32; DIGITS],
     /// One more than the highest bit with a digit
     bits: usize,
 }
@@ -273,59 +297,41 @@ impl Schedule {
     /// `value = Σ digit_i 2^i` with odd digits below `2^(WINDOW - 1)` in absolute value, any
     /// two at least `WINDOW` bits apart. The same digits as `recover::wnaf` gives.
     ///
-    /// The value is consumed from its lowest bit, in two limbs; almost all of the steps find
-    /// the upper one zero (a chunk of the generator's scalar has one limb, a witnessed
-    /// coefficient a few bits more), and those shift one limb only.
+    /// Once the remaining value fits in one word, subsequent rounds stay in
+    /// that word. Shifting by the window before rounding leaves room for a carry.
     #[inline(never)]
-    fn record<const WINDOW: usize>(&mut self, stream: usize, value: u128) {
+    fn record<const WINDOW: usize>(&mut self, stream: usize, mut value: u128) {
         debug_assert!(value >> (DIGITS - 1) == 0);
-        let (mut low, mut high) = (value as u64, (value >> 64) as u64);
         let mut bit = 0;
-        let mut bits = self.bits;
-        loop {
-            if low == 0 {
-                if high == 0 {
-                    break;
-                }
-                (low, high) = (high, 0);
-                bit += 64;
-            }
-            // the lowest limb is not zero: up to its lowest set bit
-            if high == 0 {
-                while low & 1 == 0 {
-                    low >>= 1;
-                    bit += 1;
-                }
+        let mut record = |bit: usize, low: u64| {
+            let digit = ((low << (64 - WINDOW)) as i64 >> (64 - WINDOW)) as WnafDigit;
+            self.digits[bit][stream].write(digit);
+            self.streams[bit] = (self.streams[bit] << 4) | MARK | stream as u32;
+        };
+        while value > u64::MAX as u128 {
+            if value & 1 == 0 {
+                value >>= 1;
+                bit += 1;
             } else {
-                while low & 1 == 0 {
-                    low = low >> 1 | high << 63;
-                    high >>= 1;
-                    bit += 1;
-                }
+                record(bit, value as u64);
+                value = (value >> WINDOW) + ((value >> (WINDOW - 1)) & 1);
+                bit += WINDOW;
             }
-            // The digit is the odd residue of the lowest `WINDOW` bits nearest to zero. Without
-            // it the value is a multiple of `2^WINDOW`: shifted, what is above those bits, and
-            // one more if the digit is negative (the bits were rounded up).
-            let residue = (low & ((1 << WINDOW) - 1)) as i32;
-            let negative = residue >> (WINDOW - 1) != 0;
-            let digit = if negative {
-                residue - (1 << WINDOW)
-            } else {
-                residue
-            };
-            low = low >> WINDOW | high << (64 - WINDOW);
-            high >>= WINDOW;
-            if negative {
-                let (sum, carry) = low.overflowing_add(1);
-                low = sum;
-                high += carry as u64;
-            }
-            self.digits[bit][stream].write(digit as WnafDigit);
-            self.streams[bit] |= 1 << stream;
-            bits = bits.max(bit + 1);
-            bit += WINDOW;
         }
-        self.bits = bits;
+        let mut low = value as u64;
+        while low != 0 {
+            if low & 1 == 0 {
+                low >>= 1;
+                bit += 1;
+            } else {
+                record(bit, low);
+                low = (low >> WINDOW) + ((low >> (WINDOW - 1)) & 1);
+                bit += WINDOW;
+            }
+        }
+        if bit != 0 {
+            self.bits = self.bits.max(bit - WINDOW + 1);
+        }
     }
 }
 
@@ -369,14 +375,17 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
         streams: [0; DIGITS],
         bits: 0,
     };
-    for (stream, coefficient) in coefficients.iter().enumerate() {
-        schedule.record::<WINDOW_A>(stream, coefficient.unsigned_abs());
-    }
-    let negative = coefficients.map(|coefficient| coefficient < 0);
-    // the limbs of this representation of a scalar are those of its canonical integer
-    for (chunk, limb) in k.limbs().into_iter().enumerate() {
+    // Prepending in reverse order preserves the oracle's addition order.
+    for (chunk, limb) in k.limbs().into_iter().enumerate().rev() {
         schedule.record::<WINDOW_G>(4 + chunk, u128::from(limb));
     }
+    for (stream, coefficient) in coefficients.iter().enumerate().rev() {
+        schedule.record::<WINDOW_A>(stream, coefficient.unsigned_abs());
+    }
+    let negative = coefficients
+        .iter()
+        .enumerate()
+        .fold(0usize, |mask, (i, c)| mask | (usize::from(*c < 0) << i));
     let g_tables = [
         &context.pre_g,
         &context.pre_g_64,
@@ -397,13 +406,16 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
             let digits = &schedule.digits[bit];
             let mut active = streams;
             while active != 0 {
-                let stream = FIRST[active as usize] as usize;
-                active &= active - 1;
-                // SAFETY: `FIRST` selects a set bit, so `record` wrote its digit
+                let stream = (active & 7) as usize;
+                active >>= 4;
+                // SAFETY: `record` wrote the digit before queuing the stream.
                 let digit = unsafe { digits[stream].assume_init() };
                 let (x, y, negate) = if stream < 4 {
                     let (index, negate) = table_index(digit, WINDOW_A);
-                    let multiple = &multiples[stream / 2][index];
+                    const { assert!(ECMULT_TABLE_SIZE_A == 4) }
+                    // Streams 0 and 1 use the first table, 2 and 3 the second.
+                    let offset = ((stream & 2) << 1) | index;
+                    let multiple = &multiples.as_flattened()[offset];
                     if multiple.infinity {
                         continue;
                     }
@@ -411,9 +423,9 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
                     let x = if stream % 2 == 0 {
                         &multiple.x
                     } else {
-                        &images[stream / 2][index]
+                        &images.as_flattened()[offset]
                     };
-                    (x, &multiple.y, negate != negative[stream])
+                    (x, &multiple.y, negate != ((negative >> stream) & 1 != 0))
                 } else {
                     // a stored multiple of the generator is its coordinates, in place
                     let (index, negate) = table_index(digit, WINDOW_G);
@@ -421,15 +433,15 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
                     (x, y, negate)
                 };
                 if doubled {
-                    add(&mut r, x, y, negate, hooks);
+                    add_step(&mut r, x, y, negate, hooks);
                 } else {
-                    double_and_add(&mut r, x, y, negate, hooks);
+                    double_and_add_step(&mut r, x, y, negate, hooks);
                     doubled = true;
                 }
             }
         }
         if !doubled {
-            double(&mut r, hooks);
+            double_step(&mut r, hooks);
         }
     }
 
@@ -477,13 +489,15 @@ mod tests {
         }
     }
 
-    /// The digits of a stream by bit: zero where the stream is not in the set
+    /// The digits of a stream by bit: zero where the stream is absent
     fn digits_of(schedule: &Schedule, stream: usize) -> [WnafDigit; DIGITS] {
         core::array::from_fn(|bit| {
-            if schedule.streams[bit] & (1 << stream) == 0 {
+            if !(0..STREAMS)
+                .any(|i| (schedule.streams[bit] >> (4 * i)) & 15 == (MARK | stream as u32))
+            {
                 0
             } else {
-                // SAFETY: the stream is in the set of the bit, so its digit was written
+                // SAFETY: a queued stream has an initialized digit
                 let digit = unsafe { schedule.digits[bit][stream].assume_init() };
                 assert_ne!(digit, 0);
                 digit
@@ -494,11 +508,17 @@ mod tests {
     #[test]
     fn active_streams_follow_the_oracle_order() {
         for mask in 0..=u8::MAX {
-            let mut active = mask;
+            let mut schedule = new_schedule();
+            for stream in (0..STREAMS).rev() {
+                if mask & (1 << stream) != 0 {
+                    record(&mut schedule, stream, 1);
+                }
+            }
+            let mut active = schedule.streams[0];
             for stream in 0..STREAMS {
                 if mask & (1 << stream) != 0 {
-                    assert_eq!(FIRST[active as usize] as usize, stream);
-                    active &= active - 1;
+                    assert_eq!(active & 15, MARK | stream as u32);
+                    active >>= 4;
                 }
             }
             assert_eq!(active, 0);
