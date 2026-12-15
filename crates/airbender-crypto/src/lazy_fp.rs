@@ -305,16 +305,124 @@ impl<const N: usize> Wide<N> {
     }
 }
 
+/// One integrated Montgomery row. With B = 2^64, t < b+p and b < 2p,
+/// t + a*b + m*p < B*(b+p) < B^5. Cancellation drops the low limb.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+fn montgomery_step<const FIRST: bool>(
+    t: [u64; 4],
+    a: u64,
+    b: &[u64; 4],
+    p: &[u64; 4],
+    inv: u64,
+) -> [u64; 4] {
+    let [t0, mut t1, mut t2, mut t3, mut t4] = if FIRST {
+        let (t0, t1, t2, t3): (u64, u64, u64, u64);
+        // SAFETY: register products only. Keep the operand order of MULHU
+        // below so each low/high pair shares a MUL table row.
+        unsafe {
+            core::arch::asm!(
+                "mul {t0}, {a}, {b0}",
+                "mul {t1}, {a}, {b1}",
+                "mul {t2}, {a}, {b2}",
+                "mul {t3}, {a}, {b3}",
+                a = in(reg) a,
+                b0 = in(reg) b[0], b1 = in(reg) b[1], b2 = in(reg) b[2], b3 = in(reg) b[3],
+                t0 = out(reg) t0, t1 = out(reg) t1,
+                t2 = out(reg) t2, t3 = out(reg) t3,
+                options(pure, nomem, nostack)
+            );
+        }
+        [t0, t1, t2, t3, 0]
+    } else {
+        let [mut t0, mut t1, mut t2, mut t3] = t;
+        let t4: u64;
+        // SAFETY: the register-only carry chain starts with ADDS and
+        // consumes its final carry here. MUL preserves the carry flag.
+        unsafe {
+            core::arch::asm!(
+                "mul {v}, {a}, {b0}",
+                ".insn r 0x2b, 2, 0, {t0}, {t0}, {v}",
+                "mul {v}, {a}, {b1}",
+                ".insn r 0x2b, 2, 1, {t1}, {t1}, {v}",
+                "mul {v}, {a}, {b2}",
+                ".insn r 0x2b, 2, 1, {t2}, {t2}, {v}",
+                "mul {v}, {a}, {b3}",
+                ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
+                ".insn r 0x2b, 2, 1, {t4}, zero, zero",
+                a = in(reg) a,
+                b0 = in(reg) b[0], b1 = in(reg) b[1], b2 = in(reg) b[2], b3 = in(reg) b[3],
+                t0 = inout(reg) t0, t1 = inout(reg) t1,
+                t2 = inout(reg) t2, t3 = inout(reg) t3, t4 = out(reg) t4,
+                v = out(reg) _,
+                options(pure, nomem, nostack)
+            );
+        }
+        [t0, t1, t2, t3, t4]
+    };
+    // SAFETY: all operands are registers. Each carry chain starts and ends
+    // inside this block. MUL and MULHU preserve the carry flag.
+    unsafe {
+        core::arch::asm!(
+            "mulhu {v}, {a}, {b0}",
+            ".insn r 0x2b, 2, 0, {t1}, {t1}, {v}",
+            "mulhu {v}, {a}, {b1}",
+            ".insn r 0x2b, 2, 1, {t2}, {t2}, {v}",
+            "mulhu {v}, {a}, {b2}",
+            ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
+            "mulhu {v}, {a}, {b3}",
+            ".insn r 0x2b, 2, 1, {t4}, {t4}, {v}",
+            "mul {m}, {t0}, {inv}",
+            // m*p[0] cancels t0. The carry is exactly t0 >= 1.
+            ".insn r 0x2b, 2, 2, zero, {t0}, {one}",
+            "mul {v}, {m}, {p1}",
+            ".insn r 0x2b, 2, 1, {t1}, {t1}, {v}",
+            "mul {v}, {m}, {p2}",
+            ".insn r 0x2b, 2, 1, {t2}, {t2}, {v}",
+            "mul {v}, {m}, {p3}",
+            ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
+            ".insn r 0x2b, 2, 1, {t4}, {t4}, zero",
+            "mulhu {v}, {m}, {p0}",
+            ".insn r 0x2b, 2, 0, {t1}, {t1}, {v}",
+            "mulhu {v}, {m}, {p1}",
+            ".insn r 0x2b, 2, 1, {t2}, {t2}, {v}",
+            "mulhu {v}, {m}, {p2}",
+            ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
+            "mulhu {v}, {m}, {p3}",
+            ".insn r 0x2b, 2, 1, {t4}, {t4}, {v}",
+            a = in(reg) a,
+            b0 = in(reg) b[0], b1 = in(reg) b[1], b2 = in(reg) b[2], b3 = in(reg) b[3],
+            p0 = in(reg) p[0], p1 = in(reg) p[1], p2 = in(reg) p[2], p3 = in(reg) p[3],
+            inv = in(reg) inv, one = in(reg) 1u64,
+            t0 = in(reg) t0, t1 = inout(reg) t1,
+            t2 = inout(reg) t2, t3 = inout(reg) t3, t4 = inout(reg) t4,
+            m = out(reg) _, v = out(reg) _,
+            options(pure, nomem, nostack)
+        );
+    }
+    [t1, t2, t3, t4]
+}
+
 /// `a b / R mod p`, canonical, for operands below `2 p`: the Montgomery product
 #[inline(always)]
 pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
     #[cfg(binbender_carry_ops)]
-    if N == 4 || N == 6 {
-        let product = if N == 4 {
-            crate::limb_carry::bp_limb_montgomery4
-        } else {
-            crate::limb_carry::bp_limb_montgomery6
-        };
+    if N == 4 {
+        let factor = b.first_chunk::<4>().unwrap();
+        let modulus = params.p.first_chunk::<4>().unwrap();
+        let inv = params.inv;
+        let t = montgomery_step::<true>([0; 4], a[0], factor, modulus, inv);
+        let t = montgomery_step::<false>(t, a[1], factor, modulus, inv);
+        let t = montgomery_step::<false>(t, a[2], factor, modulus, inv);
+        let t = montgomery_step::<false>(t, a[3], factor, modulus, inv);
+        let mut out = [0; N];
+        out.copy_from_slice(&t);
+        let (reduced, borrow) = crate::limb_carry::sub(out, &params.p);
+        return if borrow { out } else { reduced };
+    }
+    #[cfg(binbender_carry_ops)]
+    if N == 6 {
+        let product = crate::limb_carry::bp_limb_montgomery6;
         let mut out = MaybeUninit::<[u64; N]>::uninit();
         // SAFETY: the routine reads N limbs per input and initializes all N
         // limbs of the output. Params ensures 4p < R.
