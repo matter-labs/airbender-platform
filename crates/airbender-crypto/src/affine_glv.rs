@@ -560,6 +560,40 @@ const WITNESS_WINDOW: usize = 4;
 #[cfg(any(feature = "hinted_operations", test))]
 const WITNESS_TABLE_SIZE: usize = 1 << (WITNESS_WINDOW - 2);
 
+/// Each byte of a column holds a table index, the stream, and the sign.
+/// The high marker keeps the first positive multiple of P distinct from zero.
+/// Coefficients were checked to fit 80 bits, leaving room for the carry.
+#[cfg(any(feature = "hinted_operations", test))]
+#[inline(always)]
+fn record_column(
+    columns: &mut [u32; WITNESS_DIGITS],
+    mut k: u128,
+    stream: u32,
+    negate: bool,
+) -> usize {
+    const { assert!(WITNESS_WINDOW == 4 && WITNESS_COEFFICIENT_BITS < 127) }
+    let mut bit = 0;
+    let mut len = 0;
+    while k != 0 {
+        if k & 1 == 0 {
+            k >>= 1;
+            bit += 1;
+        } else {
+            let low = k as u32 & 15;
+            let negative = low >= 8;
+            let magnitude = if negative { 16 - low } else { low };
+            let sign = (negative ^ negate) as u32;
+            let entry = 32 | sign << 4 | stream << 2 | magnitude >> 1;
+            columns[bit] = (columns[bit] << 8) | entry;
+            len = bit + 1;
+            // low >= 8 selects low - 16, carrying one into the next window.
+            k = (k >> 4) + u128::from(negative);
+            bit += 4;
+        }
+    }
+    len
+}
+
 /// The witness of a scalar multiplication `Q = k P` on a curve of prime order with the
 /// endomorphism `φ` of eigenvalue `λ`: the product `(x, y)`, and coefficients `(a, b, c, d)`
 /// with `(a + b λ) k = c + d λ` modulo the group order and `a + b λ` not zero. Then
@@ -651,15 +685,12 @@ where
     }
 
     // 5: the streams of `c`, `d` over the table of `P` and of `-a`, `-b` over that of `Q`
-    let mut digits = [[0i8; WITNESS_DIGITS]; 4];
+    let mut columns = [0u32; WITNESS_DIGITS];
     let mut len = 0;
-    for (digits, coefficient) in digits.iter_mut().zip([c, d, a, b]) {
-        len = len.max(wnaf::<WITNESS_DIGITS, WITNESS_WINDOW>(
-            digits,
-            coefficient.unsigned_abs(),
-        ));
+    // Prepending in reverse order preserves the division advice sequence.
+    for (stream, coefficient, negate) in [(3, b, b > 0), (2, a, a > 0), (1, d, d < 0), (0, c, c < 0)] {
+        len = len.max(record_column(&mut columns, coefficient.unsigned_abs(), stream, negate));
     }
-    let negate = [c < 0, d < 0, a > 0, b > 0];
     let beta = &C::ENDO_COEFFS[0];
     let mut table_p = MaybeUninit::uninit();
     let table_p = Table::<_, WITNESS_TABLE_SIZE>::init(&mut table_p, &p.x, &p.y, beta, divider);
@@ -669,23 +700,22 @@ where
 
     let mut slot = MaybeUninit::uninit();
     let r = Point::init_infinity(&mut slot);
-    for i in (0..len).rev() {
-        // zero digits are the most of them
-        let column = [digits[0][i], digits[1][i], digits[2][i], digits[3][i]];
-        if column == [0; 4] {
-            r.double(divider);
-            continue;
-        }
-        // the first addition after a doubling goes together with it
+    for &column in columns[..len].iter().rev() {
+        let mut active = column;
         let mut doubled = false;
-        for (stream, digit) in column.into_iter().enumerate() {
-            if digit == 0 {
+        while active != 0 {
+            let table = if active & 8 == 0 { table_p } else { table_q };
+            let index = active as usize & 3;
+            let point = &table.multiples[index];
+            let addend = Addend {
+                x: if active & 4 == 0 { &point.x } else { &table.images[index] },
+                y: &point.y,
+                negate: active & 16 != 0,
+            };
+            active >>= 8;
+            if point.infinity {
                 continue;
             }
-            let table = if stream < 2 { table_p } else { table_q };
-            let Some(addend) = table.addend(digit, stream & 1 == 1, negate[stream]) else {
-                continue;
-            };
             if doubled {
                 r.add(addend, divider);
             } else {
@@ -1252,6 +1282,41 @@ mod tests {
                         assert_rejected_early(&p, k, &witness);
                     }
                 }
+            }
+        }
+
+
+        #[test]
+        fn packed_columns_match_all_four_streams() {
+            let mut state = 0x4cd7_6130_0289_9e13u128;
+            let mask = (1u128 << WITNESS_COEFFICIENT_BITS) - 1;
+            for batch in 0..4096u128 {
+                let mut actual = [0u32; WITNESS_DIGITS];
+                let mut expected = [0u32; WITNESS_DIGITS];
+                let mut len = 0;
+                let mut reference = 0;
+                for stream in (0..4u32).rev() {
+                    state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let k = match batch {
+                        0 => 0,
+                        1 => mask,
+                        2..=81 => 1 << (batch - 2),
+                        _ => state & mask,
+                    };
+                    let negate = batch & (1 << stream) != 0;
+                    len = len.max(record_column(&mut actual, k, stream, negate));
+                    let mut digits = [0i8; WITNESS_DIGITS];
+                    reference = reference.max(wnaf::<WITNESS_DIGITS, WITNESS_WINDOW>(&mut digits, k));
+                    for (dst, digit) in expected.iter_mut().zip(digits) {
+                        if digit != 0 {
+                            let index = u32::from(digit.unsigned_abs() - 1) / 2;
+                            let sign = u32::from((digit < 0) ^ negate);
+                            *dst = (*dst << 8) | 32 | (sign << 4) | (stream << 2) | index;
+                        }
+                    }
+                }
+                assert_eq!(len, reference);
+                assert_eq!(actual, expected);
             }
         }
 
