@@ -47,7 +47,14 @@ pub fn mul_witness<C: SWCurveConfig + GLVConfig>(
     let scalar = k.into_bigint();
     let coefficients = match (curve_endomorphism::<C>(), limbs_4(scalar.as_ref())) {
         (Some(endomorphism), Some(scalar)) => {
-            short_vector_4d(&endomorphism, scalar, WITNESS_COEFFICIENT_BITS)
+            let t = U256::from_limbs(scalar);
+            euclidean_basis(&endomorphism, t)
+                .and_then(|basis| shortest(&basis, witness_cost))
+                .filter(|v| {
+                    length(v).0 < 1 << WITNESS_COEFFICIENT_BITS
+                        && is_in_lattice(&endomorphism, t, v)
+                })
+                .or_else(|| short_vector_4d(&endomorphism, scalar, WITNESS_COEFFICIENT_BITS))
         }
         // an order above 256 bits
         _ => {
@@ -133,6 +140,24 @@ impl Endomorphism {
             lambda,
             generator,
         }
+    }
+
+    /// Minimize the cost of the recovery streams. Opposite lattice vectors
+    /// negate the fixed-base scalar modulo the order and can have different digits.
+    #[cfg(feature = "secp256k1-static-context")]
+    pub(crate) fn recovery_vector(
+        &self,
+        t: [u64; 4],
+        bits: usize,
+        score: impl Fn(&[i128; 4]) -> (u32, bool),
+    ) -> Option<[i128; 4]> {
+        let scalar = U256::from_limbs(t);
+        let bound = 1u128.checked_shl(bits as u32)?;
+        let best = euclidean_basis(self, scalar)
+            .and_then(|basis| shortest(&basis, |v| (score(v).0, length(v))))
+            .filter(|v| length(v).0 < bound && is_in_lattice(self, scalar, v));
+        let v = best.or_else(|| short_vector_4d(self, t, bits))?;
+        Some(if score(&v).1 { v.map(|c| -c) } else { v })
     }
 
     /// Whether [`short_vector_4d`] takes the Euclidean path with it
@@ -380,10 +405,42 @@ fn turn(vector: [i128; 4]) -> [i128; 4] {
     [a - b, a, c - d, c]
 }
 
-/// The shortest of the vectors `ε u`, `ε v` and `ε (u + ε' v)` over the units `ε`, `ε'` of
+/// Count field products in the regular affine loop. The first addition in an
+/// occupied column fuses with the doubling, saving two products.
+fn witness_cost(vector: &[i128; 4]) -> (u32, u128) {
+    let size = length(vector).0;
+    if size >= 1 << 66 || vector[..2] == [0, 0] {
+        return (u32::MAX, size);
+    }
+    let mut occupied = 0u128;
+    let mut additions = 0;
+    for coefficient in vector {
+        let mut k = coefficient.unsigned_abs();
+        let mut bit = 0;
+        while k != 0 {
+            let zeros = k.trailing_zeros();
+            bit += zeros;
+            k >>= zeros;
+            occupied |= 1u128 << bit;
+            additions += 1;
+            // Width-four wNAF rounds to the nearest multiple of 16.
+            k = (k + 8) >> 4;
+            bit += 4;
+        }
+    }
+    (
+        4 * (128 - occupied.leading_zeros()) + 3 * additions - 2 * occupied.count_ones(),
+        size,
+    )
+}
+
+/// The lowest-cost of the vectors `ε u`, `ε v` and `ε (u + ε' v)` over the units `ε`, `ε'` of
 /// `Z[ω]`, for a basis `(u, v)` with parts below `2^100`; the shorter of `u` and `v` for
 /// larger ones (the algorithm stopped in its first steps: a `t` that is a small element)
-fn shortest(basis: &[[Eisenstein<320, 5>; 2]; 2]) -> Option<[i128; 4]> {
+fn shortest<K: Ord>(
+    basis: &[[Eisenstein<320, 5>; 2]; 2],
+    cost: impl Fn(&[i128; 4]) -> K,
+) -> Option<[i128; 4]> {
     const POLISHED: u128 = 1 << 100;
     let vectors = [parts(&basis[0]), parts(&basis[1])];
     let [Some(u), Some(v)] = vectors else {
@@ -393,9 +450,13 @@ fn shortest(basis: &[[Eisenstein<320, 5>; 2]; 2]) -> Option<[i128; 4]> {
         return [u, v].into_iter().min_by_key(length);
     }
     let mut best = u;
+    let mut best_cost = cost(&u);
     let mut consider = |mut vector: [i128; 4]| {
-        for _ in 0..6 {
-            if vector != [0; 4] && length(&vector) < length(&best) {
+        // Both costs are invariant under global negation.
+        for _ in 0..3 {
+            let score = cost(&vector);
+            if vector != [0; 4] && score < best_cost {
+                best_cost = score;
                 best = vector;
             }
             vector = turn(vector);
@@ -440,7 +501,7 @@ fn short_vector_4d_by_euclid(
     bits: usize,
 ) -> Option<[i128; 4]> {
     let bound = 1u128.checked_shl(bits as u32).unwrap_or(u128::MAX);
-    let vector = shortest(&euclidean_basis(endomorphism, t)?)?;
+    let vector = shortest(&euclidean_basis(endomorphism, t)?, length)?;
     (vector != [0; 4] && length(&vector).0 < bound && is_in_lattice(endomorphism, t, &vector))
         .then_some(vector)
 }

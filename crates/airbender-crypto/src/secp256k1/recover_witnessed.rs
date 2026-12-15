@@ -108,17 +108,17 @@ pub(super) fn verify_witnessed<H: Secp256k1Hooks>(
     // the congruence (a + b λ) r ≡ (c + d λ) s, as (a + b λ) (r / s) = c + d λ
     let mut s_inverse = *s;
     hooks.scalar_invert_and_assign(&mut s_inverse);
-    let mut check = *r;
-    check *= s_inverse;
-    check *= big_a;
+    let mut scale = big_a;
+    scale *= s_inverse;
+    let mut check = scale;
+    check *= *r;
     check += -big_c;
     if !check.is_zero() {
         return Err(fail());
     }
 
     // a R + b φ(R) - c Q - d φ(Q) - ((a + b λ) z / s) G = O
-    let mut g_scalar = big_a;
-    g_scalar *= s_inverse;
+    let mut g_scalar = scale;
     g_scalar *= *message;
     g_scalar.negate_in_place();
     let sum = ecmult_affine_4d(point, &key, &[ca, cb, -cc, -cd], &g_scalar, context, hooks);

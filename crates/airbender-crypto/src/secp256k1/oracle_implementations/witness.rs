@@ -2,7 +2,7 @@
 //! recovery, and the coefficients as a short vector of the lattice of `r / s`
 //! (`oracle_common::short_vector_4d`). Host only.
 
-use super::super::context::ECRECOVER_CONTEXT;
+use super::super::context::{ECRECOVER_CONTEXT, WINDOW_A, WINDOW_G};
 use super::super::hooks::{DefaultSecp256k1Hooks, RecoveryWitness};
 use super::super::points::Affine;
 use super::super::recover::compute_from_point;
@@ -35,7 +35,72 @@ pub fn recovery_witness(
     Some(RecoveryWitness {
         key_x,
         key_y,
-        coefficients: decompose_4d(r, s)?,
+        coefficients: recovery_coefficients(r, s, message)?,
+    })
+}
+
+#[derive(Clone, Copy, Default)]
+struct Columns {
+    occupied: u128,
+    additions: u32,
+}
+
+impl Columns {
+    fn record(&mut self, mut value: u128, width: usize) {
+        let mut bit = 0;
+        while value != 0 {
+            let zeros = value.trailing_zeros();
+            bit += zeros;
+            value >>= zeros;
+            self.occupied |= 1u128 << bit;
+            self.additions += 1;
+            value = (value + (1 << (width - 1))) >> width;
+            bit += width as u32;
+        }
+    }
+
+    fn cost(mut self, generator: &Scalar) -> u32 {
+        for limb in limbs(generator) {
+            self.record(u128::from(limb), WINDOW_G);
+        }
+        // Approximate RV64 rows for doubling, a scheduled addition and
+        // the saving when the first addition fuses with the doubling.
+        519 * (128 - self.occupied.leading_zeros()) + 495 * self.additions
+            - 217 * self.occupied.count_ones()
+    }
+}
+
+fn recovery_coefficients(r: &Scalar, s: &Scalar, message: &Scalar) -> Option<[i128; 4]> {
+    let inverse = s.invert_vartime();
+    let mut t = *r;
+    t *= inverse;
+    let mut base = -*message;
+    base *= inverse;
+    let mut image = base;
+    image *= -Scalar::MINUS_LAMBDA;
+    let term = |mut x: Scalar, c: i128| {
+        x *= Scalar::from_u128(c.unsigned_abs());
+        if c < 0 {
+            -x
+        } else {
+            x
+        }
+    };
+    endomorphism().recovery_vector(limbs(&t), WITNESS_COEFFICIENT_BITS, |v| {
+        if v.iter()
+            .any(|c| c.unsigned_abs() >= 1 << WITNESS_COEFFICIENT_BITS)
+        {
+            return (u32::MAX, false);
+        }
+        let mut cols = Columns::default();
+        for c in v {
+            cols.record(c.unsigned_abs(), WINDOW_A);
+        }
+        let mut g = term(base, v[0]);
+        g += term(image, v[1]);
+        let positive = cols.cost(&g);
+        let negative = cols.cost(&-g);
+        (positive.min(negative), negative < positive)
     })
 }
 

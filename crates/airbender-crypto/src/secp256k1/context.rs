@@ -5,7 +5,7 @@ use core::alloc::{AllocError, Allocator, Layout};
 
 use super::points::{AffineStorage, JacobianConst};
 
-pub(crate) const WINDOW_A: usize = 5;
+pub(crate) const WINDOW_A: usize = 4;
 
 pub(crate) const WINDOW_G: usize = 10;
 
