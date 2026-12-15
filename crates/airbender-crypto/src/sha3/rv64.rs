@@ -838,6 +838,67 @@ impl<F: KeccakF1600> Keccak256Core<F> {
 
     #[inline(never)]
     fn update_slice(&mut self, input: &[u8]) {
+        let len = input.len();
+        if len == 0 {
+            return;
+        }
+        let filled = self.filled;
+        if len <= 4 {
+            if len >= RATE - filled {
+                return self.absorb_closing(input);
+            }
+            let end = filled + len;
+            let lanes = (end + 7) / 8;
+            // A short write can reach at most two new lanes. Keep the rest
+            // of a fresh rate implicit until the next update or padding.
+            if self.valid < lanes {
+                self.state[self.valid].write(0);
+                self.state[lanes - 1].write(0);
+                self.valid = lanes;
+            }
+            // SAFETY: all lanes through the last byte are now initialized.
+            // Byte offsets within a lane follow the little-endian input order.
+            unsafe {
+                let dst = self.lanes().cast::<u8>().add(filled);
+                *dst ^= input[0];
+                if len >= 2 {
+                    *dst.add(1) ^= input[1];
+                }
+                if len >= 3 {
+                    *dst.add(2) ^= input[2];
+                }
+                if len == 4 {
+                    *dst.add(3) ^= input[3];
+                }
+            }
+            self.filled = end;
+            return;
+        }
+        if self.valid == 0 && (input.as_ptr() as usize).is_multiple_of(8) {
+            let src = input.as_ptr().cast::<u64>();
+            // SAFETY: valid == 0 implies filled == 0. Each arm writes only the
+            // lanes it initializes, from aligned words within the input.
+            unsafe {
+                match len {
+                    32 => copy_words(self.lanes(), src, 4),
+                    64 => copy_words(self.lanes(), src, 8),
+                    20 => {
+                        copy_words(self.lanes(), src, 2);
+                        self.state[2].write(src.add(2).cast::<u32>().read() as u64);
+                    }
+                    _ => return self.update_general(input),
+                }
+            }
+            self.filled = len;
+            self.valid = (len + 7) / 8;
+            return;
+        }
+        self.update_general(input)
+    }
+
+    // Keep the variable-length copy loop out of the short update frame.
+    #[inline(never)]
+    fn update_general(&mut self, input: &[u8]) {
         self.absorb(input);
     }
 
