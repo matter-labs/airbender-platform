@@ -158,12 +158,23 @@ impl<const N: usize> Wide<N> {
         b: &[u64; N],
     ) -> &'a mut Self {
         #[cfg(binbender_carry_ops)]
-        if N == 4 || N == 6 {
-            let product = if N == 4 {
-                crate::limb_carry::bp_limb_product4
-            } else {
-                crate::limb_carry::bp_limb_product6
+        if N == 4 {
+            let b = b.first_chunk::<4>().unwrap();
+            let (l0, t) = product_step::<true>([0; 4], a[0], b);
+            let (l1, t) = product_step::<false>(t, a[1], b);
+            let (l2, t) = product_step::<false>(t, a[2], b);
+            let (l3, t) = product_step::<false>(t, a[3], b);
+            let mut out = Self {
+                lo: [0; N],
+                hi: [0; N],
             };
+            out.lo.copy_from_slice(&[l0, l1, l2, l3]);
+            out.hi.copy_from_slice(&t);
+            return dst.write(out);
+        }
+        #[cfg(binbender_carry_ops)]
+        if N == 6 {
+            let product = crate::limb_carry::bp_limb_product6;
             // SAFETY: Wide is two contiguous N-limb arrays. The matching
             // fixed-width routine writes all 2N limbs before they are read.
             unsafe {
@@ -203,6 +214,14 @@ impl<const N: usize> Wide<N> {
     /// `self -= other` modulo `R²`: returns whether it borrowed
     #[inline(always)]
     fn sub(&mut self, other: &Self) -> bool {
+        #[cfg(binbender_carry_ops)]
+        if N == 4 {
+            let (lo, borrow) = crate::limb_carry::sub(self.lo, &other.lo);
+            let (hi, borrow) = crate::limb_carry::sub_with_borrow(self.hi, &other.hi, borrow);
+            self.lo = lo;
+            self.hi = hi;
+            return borrow;
+        }
         // SAFETY: a `Wide` is `2 N` contiguous limbs (`repr(C)`, two arrays of `N`)
         unsafe {
             crate::limb_carry::sub_wide::<N>(
@@ -215,6 +234,14 @@ impl<const N: usize> Wide<N> {
     /// `self -= other` as integers, for `self >= other`
     #[inline(always)]
     fn sub_exact(&mut self, other: &Self) {
+        #[cfg(binbender_carry_ops)]
+        if N == 4 {
+            let (lo, borrow) = crate::limb_carry::sub(self.lo, &other.lo);
+            let (hi, _) = crate::limb_carry::sub_with_borrow(self.hi, &other.hi, borrow);
+            self.lo = lo;
+            self.hi = hi;
+            return;
+        }
         // SAFETY: as in `sub`
         unsafe {
             crate::limb_carry::sub_wide_exact::<N>(
@@ -263,12 +290,24 @@ impl<const N: usize> Wide<N> {
     pub(crate) fn reduce_in_place(&mut self, params: &Params<N>) -> [u64; N] {
         let p = &params.p;
         #[cfg(binbender_carry_ops)]
-        if N == 4 || N == 6 {
-            let reduce = if N == 4 {
-                crate::limb_carry::bp_limb_reduce4
-            } else {
-                crate::limb_carry::bp_limb_reduce6
-            };
+        if N == 4 {
+            // Reduce the low half alone. Each step takes t < R to
+            // (t + m*p)/B < R. After four steps (lo + M*p)/R <= p,
+            // so adding hi < p cannot overflow and needs at most one subtraction.
+            let modulus = p.first_chunk::<4>().unwrap();
+            let mut t = *self.lo.first_chunk::<4>().unwrap();
+            for _ in 0..4 {
+                t = reduce_step(t[0], [t[1], t[2], t[3], 0], modulus, params.inv);
+            }
+            let mut low = [0; N];
+            low.copy_from_slice(&t);
+            let sum = add_narrow(&low, &self.hi);
+            let (reduced, borrow) = crate::limb_carry::sub(sum, p);
+            return if borrow { sum } else { reduced };
+        }
+        #[cfg(binbender_carry_ops)]
+        if N == 6 {
+            let reduce = crate::limb_carry::bp_limb_reduce6;
             // SAFETY: this exclusive pointer spans both N-limb arrays of
             // Wide. The routine writes the reduced high half in place.
             unsafe { reduce(core::ptr::from_mut(self).cast(), p.as_ptr(), params.inv) };
@@ -305,17 +344,10 @@ impl<const N: usize> Wide<N> {
     }
 }
 
-/// One integrated Montgomery row. With B = 2^64, t < b+p and b < 2p,
-/// t + a*b + m*p < B*(b+p) < B^5. Cancellation drops the low limb.
+/// t + a*b in five limbs. Even with full-width inputs this is below B^5.
 #[cfg(binbender_carry_ops)]
 #[inline(always)]
-fn montgomery_step<const FIRST: bool>(
-    t: [u64; 4],
-    a: u64,
-    b: &[u64; 4],
-    p: &[u64; 4],
-    inv: u64,
-) -> [u64; 4] {
+fn product_step<const FIRST: bool>(t: [u64; 4], a: u64, b: &[u64; 4]) -> (u64, [u64; 4]) {
     let [t0, mut t1, mut t2, mut t3, mut t4] = if FIRST {
         let (t0, t1, t2, t3): (u64, u64, u64, u64);
         // SAFETY: register products only. Keep the operand order of MULHU
@@ -372,6 +404,27 @@ fn montgomery_step<const FIRST: bool>(
             ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
             "mulhu {v}, {a}, {b3}",
             ".insn r 0x2b, 2, 1, {t4}, {t4}, {v}",
+            a = in(reg) a,
+            b0 = in(reg) b[0], b1 = in(reg) b[1], b2 = in(reg) b[2], b3 = in(reg) b[3],
+            t1 = inout(reg) t1, t2 = inout(reg) t2,
+            t3 = inout(reg) t3, t4 = inout(reg) t4,
+            v = out(reg) _,
+            options(pure, nomem, nostack)
+        );
+    }
+    (t0, [t1, t2, t3, t4])
+}
+
+/// Cancel the low limb of v = lo + B*hi, returning (v + m*p)/B.
+/// The caller ensures v + m*p < B^5.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+fn reduce_step(t0: u64, hi: [u64; 4], p: &[u64; 4], inv: u64) -> [u64; 4] {
+    let [mut t1, mut t2, mut t3, mut t4] = hi;
+    // SAFETY: register-only chains starting with SUBS and ADDS respectively.
+    // MUL and MULHU preserve the carry flag.
+    unsafe {
+        core::arch::asm!(
             "mul {m}, {t0}, {inv}",
             // m*p[0] cancels t0. The carry is exactly t0 >= 1.
             ".insn r 0x2b, 2, 2, zero, {t0}, {one}",
@@ -390,8 +443,6 @@ fn montgomery_step<const FIRST: bool>(
             ".insn r 0x2b, 2, 1, {t3}, {t3}, {v}",
             "mulhu {v}, {m}, {p3}",
             ".insn r 0x2b, 2, 1, {t4}, {t4}, {v}",
-            a = in(reg) a,
-            b0 = in(reg) b[0], b1 = in(reg) b[1], b2 = in(reg) b[2], b3 = in(reg) b[3],
             p0 = in(reg) p[0], p1 = in(reg) p[1], p2 = in(reg) p[2], p3 = in(reg) p[3],
             inv = in(reg) inv, one = in(reg) 1u64,
             t0 = in(reg) t0, t1 = inout(reg) t1,
@@ -401,6 +452,21 @@ fn montgomery_step<const FIRST: bool>(
         );
     }
     [t1, t2, t3, t4]
+}
+
+/// One integrated Montgomery row. With B = 2^64, t < b+p and b < 2p,
+/// t + a*b + m*p < B*(b+p) < B^5. Cancellation drops the low limb.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+fn montgomery_step<const FIRST: bool>(
+    t: [u64; 4],
+    a: u64,
+    b: &[u64; 4],
+    p: &[u64; 4],
+    inv: u64,
+) -> [u64; 4] {
+    let (lo, hi) = product_step::<FIRST>(t, a, b);
+    reduce_step(lo, hi, p, inv)
 }
 
 /// `a b / R mod p`, canonical, for operands below `2 p`: the Montgomery product
