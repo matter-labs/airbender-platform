@@ -535,11 +535,15 @@ impl<'a, O: MemoryOracle> crate::secp256k1::hooks::Secp256k1Hooks
         // quotient * denominator == numerator for a non-zero denominator: only the quotient
         // passes. The fraction is ours to overwrite.
         let [numerator, denominator] = fraction;
-        denominator.mul_in_place(quotient);
         #[cfg(secp256k1_field_4x64)]
-        assert!(denominator.is_equal(numerator));
+        {
+            let mut product = *denominator;
+            product.mul_in_place(quotient);
+            assert!(product.is_equal(numerator));
+        }
         #[cfg(not(secp256k1_field_4x64))]
         {
+            denominator.mul_in_place(quotient);
             denominator.sub_in_place(numerator);
             assert!(denominator.is_zero());
         }

@@ -241,6 +241,19 @@ fn odd_multiples<H: Secp256k1Hooks>(
 /// The streams of a witnessed multiplication: the coefficients of `p`, `φ(p)`, `q`, `φ(q)`, then
 /// the four 64-bit chunks of the scalar of the generator
 const STREAMS: usize = 8;
+
+// RV64I has no count-trailing-zeros instruction. Taking the lowest set bit
+// preserves the order of the additions and therefore of the oracle queries.
+const FIRST: [u8; 1 << STREAMS] = {
+    let mut first = [0; 1 << STREAMS];
+    let mut mask = 1;
+    while mask < first.len() {
+        first[mask] = mask.trailing_zeros() as u8;
+        mask += 1;
+    }
+    first
+};
+
 /// The bits of the wNAF digits of a stream: one more than a witnessed coefficient has (a chunk
 /// has 64, and so 65 digits)
 const DIGITS: usize = WITNESS_COEFFICIENT_BITS + 1;
@@ -382,11 +395,11 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
         let streams = schedule.streams[bit];
         if streams != 0 {
             let digits = &schedule.digits[bit];
-            for stream in 0..STREAMS {
-                if streams & (1 << stream) == 0 {
-                    continue;
-                }
-                // SAFETY: the stream is in the set of the bit, so `record` wrote its digit
+            let mut active = streams;
+            while active != 0 {
+                let stream = FIRST[active as usize] as usize;
+                active &= active - 1;
+                // SAFETY: `FIRST` selects a set bit, so `record` wrote its digit
                 let digit = unsafe { digits[stream].assume_init() };
                 let (x, y, negate) = if stream < 4 {
                     let (index, negate) = table_index(digit, WINDOW_A);
@@ -476,6 +489,20 @@ mod tests {
                 digit
             }
         })
+    }
+
+    #[test]
+    fn active_streams_follow_the_oracle_order() {
+        for mask in 0..=u8::MAX {
+            let mut active = mask;
+            for stream in 0..STREAMS {
+                if mask & (1 << stream) != 0 {
+                    assert_eq!(FIRST[active as usize] as usize, stream);
+                    active &= active - 1;
+                }
+            }
+            assert_eq!(active, 0);
+        }
     }
 
     #[test]

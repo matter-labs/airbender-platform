@@ -147,9 +147,11 @@ fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
 /// is below `carry`, so the sum is below `2^64 + 2^64 carry`: adding `C` cannot pass `2^256`
 /// again, and a carry out of the lowest limb fits the second. (After an addition the lowest limb
 /// is below `C` at that point, so there it does not carry.)
+// Passing the limbs separately keeps the caller from spilling them on the common path.
 #[cold]
 #[inline(never)]
-fn carry_up(mut r: [u64; 4], carry: u64) -> [u64; 4] {
+fn carry_up(r0: u64, r1: u64, r2: u64, r3: u64, carry: u64) -> [u64; 4] {
+    let mut r = [r0, r1, r2, r3];
     let (sum, overflow) = r[1].overflowing_add(carry);
     r[1] = sum;
     if !overflow {
@@ -184,7 +186,8 @@ fn carry_up(mut r: [u64; 4], carry: u64) -> [u64; 4] {
 /// A borrow past `2^256` is `C` once more, which that lowest limb has: nothing borrows again.
 #[cold]
 #[inline(never)]
-fn borrow_up(mut r: [u64; 4]) -> [u64; 4] {
+fn borrow_up(r0: u64, r1: u64, r2: u64, r3: u64) -> [u64; 4] {
+    let mut r = [r0, r1, r2, r3];
     let (difference, borrow) = r[1].overflowing_sub(1);
     r[1] = difference;
     if !borrow {
@@ -235,7 +238,7 @@ fn settle([r0, r1, r2, r3]: [u64; 4], carry: u64) -> [u64; 4] {
     let (sum, overflow) = r1.overflowing_add(carry);
     if overflow {
         hit!(ReduceSecondCarry);
-        return carry_up([r0, r1, r2, r3], carry);
+        return carry_up(r0, r1, r2, r3, carry);
     }
     [r0, sum, r2, r3]
 }
@@ -356,7 +359,7 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     let (r0, overflow) = r0.overflowing_add((carry as u64).wrapping_neg() & C);
     if overflow {
         hit!(AddSecondCarry);
-        return carry_up([r0, r1, r2, r3], 1);
+        return carry_up(r0, r1, r2, r3, 1);
     }
     [r0, r1, r2, r3]
 }
@@ -386,7 +389,7 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     let (r0, underflow) = r0.overflowing_sub((borrow as u64).wrapping_neg() & C);
     if underflow {
         hit!(SubSecondBorrow);
-        return borrow_up([r0, r1, r2, r3]);
+        return borrow_up(r0, r1, r2, r3);
     }
     [r0, r1, r2, r3]
 }
@@ -433,7 +436,7 @@ fn sub_two(a: &[u64; 4], b: &[u64; 4], c: &[u64; 4]) -> [u64; 4] {
     let (r0, underflow) = r[0].overflowing_sub(borrow * C);
     if underflow {
         hit!(SubTwoSecondBorrow);
-        return borrow_up([r0, r[1], r[2], r[3]]);
+        return borrow_up(r0, r[1], r[2], r[3]);
     }
     [r0, r[1], r[2], r[3]]
 }
@@ -458,7 +461,7 @@ fn mul_small(a: &[u64; 4], small: u32) -> [u64; 4] {
     let (sum, overflow) = r1.overflowing_add(carry);
     if overflow {
         hit!(SmallSecondCarry);
-        return carry_up([r0, r1, r2, r3], carry);
+        return carry_up(r0, r1, r2, r3, carry);
     }
     [r0, sum, r2, r3]
 }
@@ -572,11 +575,11 @@ impl FieldElement4x64 {
         }
         #[cold]
         #[inline(never)]
-        fn canonical_forms_are_equal(a: &[u64; 4], b: &[u64; 4]) -> bool {
+        fn canonical_forms_are_equal(a0: u64, a1: u64, a2: u64, a3: u64, b: &[u64; 4]) -> bool {
             hit!(EqualOtherwise);
-            canonical(a) == canonical(b)
+            canonical(&[a0, a1, a2, a3]) == canonical(b)
         }
-        canonical_forms_are_equal(a, b)
+        canonical_forms_are_equal(a[0], a[1], a[2], a[3], b)
     }
 
     /// The canonical big-endian bytes
