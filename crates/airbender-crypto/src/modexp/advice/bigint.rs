@@ -240,21 +240,21 @@ impl BigintRepr {
     /// [`to_big_endian`](Self::to_big_endian) always holds for a modulus within EIP-7823's bound.
     /// No answer reaches any other panic, or memory outside the buffers.
     pub(crate) fn modpow(
-        self,
+        &mut self,
         exp: &[u8],
-        mut modulus: Self,
+        modulus: &mut Self,
         advisor: &mut impl ModexpAdvisor,
-    ) -> Self {
+    ) {
         assert!(modulus.digits > 0);
         let n = modulus.digits;
         // every request names the modulus
         modulus.pad_for_query();
-        let mut current = self;
+        let current = self;
 
         // every buffer holds a product of two operands, and so the initial reduction of a long
         // base
         let mut arithmetic = BigintModMul {
-            modulus: &modulus,
+            modulus,
             product: Self::new(),
             quotient: Self::new(),
             check: Self::new(),
@@ -270,7 +270,7 @@ impl BigintRepr {
         // zero top digits: it is still congruent, and the result is checked to be fully reduced
         // at the end.
         if arith::protocol_digits(current.digits) >= arith::protocol_digits(n) {
-            arithmetic.reduce_initially(&mut current);
+            arithmetic.reduce_initially(current);
         }
         // not advice: `reduce_product_into` accepts no longer remainder, and a base of fewer
         // 256-bit digits than the modulus has no more digits
@@ -278,28 +278,28 @@ impl BigintRepr {
 
         // 1^exp mod m = 1, as m > 1
         if current.digits == 1 && arith::is_one(&current.backing[0]) {
-            return current;
+            return;
         }
 
         let exp = strip_leading_zeroes(exp);
         if exp.is_empty() {
             // x^0 = 1
-            let mut result = Self::new();
-            result.backing.push(arith::DIGIT_ONE);
-            result.digits = 1;
-            return result;
+            current.set_zero();
+            current.backing.push(arith::DIGIT_ONE);
+            current.digits = 1;
+            return;
         }
 
         // 0^exp mod m = 0 for exp > 0
         if current.digits == 0 {
-            return current;
+            return;
         }
 
-        let result = exponentiate(&mut arithmetic, &current, exp);
+        let result = exponentiate(&mut arithmetic, current, exp);
 
         // the result must be below m: this also bounds its digits by those of the modulus
         result.assert_fully_reduced(modulus);
-        result
+        current.copy_from(&result);
     }
 
     /// `self` = zero, with no digits
@@ -396,8 +396,8 @@ impl BigintRepr {
 
     /// Panics unless `self < modulus`, for a value of at most the modulus's digits: the last
     /// check of the advice, as an accepted remainder need not be below the modulus. The modulus
-    /// is consumed (it is scratch for the comparison).
-    fn assert_fully_reduced(&self, mut modulus: Self) {
+    /// is scratch for the comparison.
+    fn assert_fully_reduced(&self, modulus: &mut Self) {
         // not advice: every value of the walk has at most the modulus's digits
         assert!(modulus.digits >= self.digits);
         // the top digit of the modulus is not zero
@@ -449,7 +449,8 @@ struct BigintModMul<'a, Adv: ModexpAdvisor> {
 impl<Adv: ModexpAdvisor> BigintModMul<'_, Adv> {
     /// `x = value mod m` for the `value` in `x`, of any number of digits
     fn reduce_initially(&mut self, x: &mut BigintRepr) {
-        core::mem::swap(x, &mut self.product);
+        // The remainder overwrites x. Only the initialized digits are needed.
+        self.product.copy_from(x);
         self.reduce_product_into(x);
     }
 

@@ -70,10 +70,10 @@ fn modexp_inner(
         return single_digit::modexp(base, exp, &m, advisor);
     }
 
-    let m = BigintRepr::from_big_endian(modulus_digits);
+    let mut m = BigintRepr::from_big_endian(modulus_digits);
     debug_assert!(m.digits > 1);
-    let x = BigintRepr::from_big_endian(base);
-    let x = x.modpow(exp, m, advisor);
+    let mut x = BigintRepr::from_big_endian(base);
+    x.modpow(exp, &mut m, advisor);
     x.to_big_endian()
 }
 
