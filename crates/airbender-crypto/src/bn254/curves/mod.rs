@@ -1,7 +1,7 @@
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 use crate::ark_ff_delegation::MontFp;
 use ark_ec::{
@@ -11,7 +11,7 @@ use ark_ec::{
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 use ark_ff::MontFp;
 

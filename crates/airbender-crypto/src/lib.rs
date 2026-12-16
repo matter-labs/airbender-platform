@@ -15,7 +15,7 @@ extern crate alloc;
 #[allow(unused_imports, dead_code)]
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     feature = "testing",
     test
 ))]
@@ -42,28 +42,28 @@ pub use k256 as rust_k256;
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 ))]
 pub use self::ark_ff_delegation::{BigInt, BigInteger};
 
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 )))]
 pub use self::ark_ff::{BigInt, BigInteger};
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 ))]
 pub use crate::ark_ff_delegation::Fp;
 
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 )))]
 pub use ark_ff::Fp;

@@ -1,6 +1,6 @@
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 )))]
 pub const G2_BY_TAU_POINT:
@@ -59,7 +59,7 @@ pub const G2_BY_TAU_POINT:
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 ))]
 pub const G2_BY_TAU_POINT:
@@ -165,7 +165,7 @@ pub const G2_BY_TAU_POINT:
 // println!("    ],");
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 )))]
 pub const PREPARED_G2_GENERATOR:
@@ -5251,7 +5251,7 @@ pub const PREPARED_G2_GENERATOR:
 // QuasiUART::new().write_fmt(format_args!("}};\n")).unwrap();
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving",
+    all(feature = "proving", not(target_arch = "riscv64")),
     test
 ))]
 pub const PREPARED_G2_GENERATOR:

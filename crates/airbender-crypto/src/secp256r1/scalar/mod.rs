@@ -1,13 +1,13 @@
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 mod scalar_delegation;
 
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 mod scalar64;
 
@@ -16,7 +16,7 @@ use core::ops::{Mul, Neg};
 cfg_if::cfg_if! {
     if #[cfg(any(
         all(target_arch = "riscv32", feature = "bigint_ops"),
-        feature = "proving"
+        all(feature = "proving", not(target_arch = "riscv64"))
     ))] {
         pub(super) use scalar_delegation::Scalar;
     } else {
