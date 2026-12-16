@@ -174,6 +174,32 @@ impl JacobianConst {
     }
 }
 
+impl FieldElement {
+    // The four-limb representation accepts weak residues in every group
+    // operation. Only encoding, storage and parity need the canonical value.
+    #[inline(always)]
+    fn reduce_magnitude(&mut self) {
+        #[cfg(not(all(target_arch = "riscv64", target_os = "none", not(debug_assertions))))]
+        self.normalize_in_place();
+    }
+
+    #[inline(always)]
+    fn subtract_from(&mut self, lhs: &Self, magnitude: u32) {
+        #[cfg(all(target_arch = "riscv64", target_os = "none", not(debug_assertions)))]
+        {
+            let _ = magnitude;
+            let mut result = *lhs;
+            result.sub_in_place(self);
+            *self = result;
+        }
+        #[cfg(not(all(target_arch = "riscv64", target_os = "none", not(debug_assertions))))]
+        {
+            self.negate_in_place(magnitude);
+            self.add_in_place(lhs);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Jacobian {
     pub(crate) x: FieldElement,
@@ -256,7 +282,7 @@ impl Jacobian {
 
         self.z *= self.y;
         self.z.double_in_place();
-        self.z.normalize_in_place();
+        self.z.reduce_magnitude();
 
         let mut a = self.x;
         a.square_in_place();
@@ -271,7 +297,7 @@ impl Jacobian {
         self.x -= a;
         self.x += self.y;
         self.x.double_in_place();
-        self.x.normalize_in_place();
+        self.x.reduce_magnitude();
 
         let mut d = self.x;
 
@@ -280,17 +306,16 @@ impl Jacobian {
         f.square_in_place();
 
         self.x.double_in_place();
-        self.x.normalize_in_place();
-        self.x.negate_in_place(1);
-        self.x += f;
-        self.x.normalize_in_place();
+        self.x.reduce_magnitude();
+        self.x.subtract_from(&f, 1);
+        self.x.reduce_magnitude();
 
         d -= self.x;
         d *= a;
         self.y *= 8;
-        self.y.normalize_in_place();
+        self.y.reduce_magnitude();
         self.y.add_in_place(&d);
-        self.y.normalize_in_place();
+        self.y.reduce_magnitude();
 
         self.assert_verify();
     }
@@ -322,14 +347,12 @@ impl Jacobian {
         a.x *= z12;
         a.y *= z12;
         a.y *= self.z;
-        a.y.negate_in_place(1);
 
         let mut h = self.x;
-        h.negate_in_place(Self::X_MAGNITUDE_MAX);
-        h += a.x;
+        h.subtract_from(&a.x, Self::X_MAGNITUDE_MAX);
 
-        let mut i = self.y;
-        i += a.y;
+        let mut i = a.y;
+        i.subtract_from(&self.y, 1);
 
         if h.normalizes_to_zero() {
             if i.normalizes_to_zero() {
@@ -348,7 +371,7 @@ impl Jacobian {
         }
 
         self.z *= h;
-        self.z.normalize_in_place();
+        self.z.reduce_magnitude();
 
         let mut h2 = h;
         h2.square_in_place();
@@ -362,13 +385,13 @@ impl Jacobian {
         let mut i2 = i;
         i2.square_in_place();
         self.x += i2;
-        self.x.normalize_in_place();
+        self.x.reduce_magnitude();
 
         t += self.x;
         t *= i;
         self.y *= h;
         self.y += t;
-        self.y.normalize_in_place();
+        self.y.reduce_magnitude();
     }
 
     // https://github.com/bitcoin-core/secp256k1/blob/master/src/group_impl.h#L653
@@ -415,12 +438,10 @@ impl Jacobian {
         b.y *= az;
 
         let mut h = self.x;
-        h.negate_in_place(Self::X_MAGNITUDE_MAX);
-        h += b.x;
+        h.subtract_from(&b.x, Self::X_MAGNITUDE_MAX);
 
         let mut i = self.y;
-        i.negate_in_place(Self::Y_MAGNITUDE_MAX);
-        i += b.y;
+        i.subtract_from(&b.y, Self::Y_MAGNITUDE_MAX);
 
         if h.normalizes_to_zero() {
             if i.normalizes_to_zero() {
@@ -432,7 +453,7 @@ impl Jacobian {
         }
 
         self.z *= h;
-        self.z.normalize_in_place();
+        self.z.reduce_magnitude();
 
         let mut h2 = h;
         h2.square_in_place();
@@ -445,18 +466,15 @@ impl Jacobian {
         let t = self.x;
         self.x.double_in_place();
         self.x += h;
-        self.x.negate_in_place(Self::X_MAGNITUDE_MAX);
-        self.x += i2;
-        self.x.normalize_in_place();
+        self.x.subtract_from(&i2, Self::X_MAGNITUDE_MAX);
+        self.x.reduce_magnitude();
 
         self.y *= h;
-        self.y.negate_in_place(Self::Y_MAGNITUDE_MAX);
         let mut x = self.x;
-        x.negate_in_place(Self::X_MAGNITUDE_MAX);
-        x += t;
+        x.subtract_from(&t, Self::X_MAGNITUDE_MAX);
         x *= i;
-        self.y += x;
-        self.y.normalize_in_place();
+        self.y.subtract_from(&x, Self::Y_MAGNITUDE_MAX);
+        self.y.reduce_magnitude();
     }
 }
 

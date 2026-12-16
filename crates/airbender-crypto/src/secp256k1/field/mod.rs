@@ -142,6 +142,7 @@ impl FieldElement {
         self.0.mul_in_place(&rhs.0);
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn mul_int_in_place(&mut self, rhs: u32) {
         self.0.mul_int_in_place(rhs);
     }
@@ -277,6 +278,7 @@ impl MulAssign<&FieldElement> for FieldElement {
 }
 
 impl MulAssign<u32> for FieldElement {
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     fn mul_assign(&mut self, rhs: u32) {
         self.mul_int_in_place(rhs);
     }
