@@ -463,6 +463,25 @@ impl FieldElement4x64 {
         self.0 = add(&self.0, &self.0);
     }
 
+    #[cfg(any(test, feature = "secp256k1-recovery-witness"))]
+    #[inline(always)]
+    pub(in crate::secp256k1) fn same_residue(&self, rhs: &Self) -> bool {
+        #[cold]
+        #[inline(never)]
+        fn compare_weak(a: [u64; 4], b: [u64; 4]) -> bool {
+            canonical(&a) == canonical(&b)
+        }
+
+        let a = self.0;
+        let b = rhs.0;
+        // Two different representatives differ by p, which changes
+        // the low limb. Equal low limbs need no reduction.
+        if a[0] != b[0] {
+            return compare_weak(a, b);
+        }
+        a[1] == b[1] && a[2] == b[2] && a[3] == b[3]
+    }
+
     // Each wrap subtracts C. Folding both at once needs at most one
     // borrow from the next limb because 2C fits in a word.
     #[cfg(any(test, feature = "secp256k1-recovery-witness"))]
@@ -616,6 +635,7 @@ mod tests {
             }
             for b in cases {
                 let bv = integer(b) % &p;
+                assert_eq!(FieldElement4x64(a).same_residue(&FieldElement4x64(b)), av == bv);
                 for c in cases {
                     let cv = integer(c) % &p;
                     let mut r = FieldElement4x64(a);
