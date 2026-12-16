@@ -1,7 +1,18 @@
-#[cfg(not(target_arch = "riscv32"))]
+#[cfg(not(any(
+    target_arch = "riscv32",
+    all(target_arch = "riscv64", target_os = "none")
+)))]
 mod naive;
-#[cfg(not(target_arch = "riscv32"))]
+#[cfg(not(any(
+    target_arch = "riscv32",
+    all(target_arch = "riscv64", target_os = "none")
+)))]
 pub use self::naive::Keccak256;
+
+#[cfg(any(test, all(target_arch = "riscv64", target_os = "none")))]
+mod rv64;
+#[cfg(all(target_arch = "riscv64", target_os = "none"))]
+pub use rv64::Keccak256;
 
 #[cfg(any(
     test,
