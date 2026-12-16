@@ -134,6 +134,17 @@ impl FieldElement {
         Self(FieldElementImpl::from_bytes_unchecked(bytes))
     }
 
+    #[cfg(all(
+        feature = "secp256k1-recovery-witness",
+        target_arch = "riscv64",
+        target_os = "none",
+        not(debug_assertions)
+    ))]
+    #[inline(always)]
+    pub(crate) fn from_witness_limbs(limbs: [u64; 4]) -> Option<Self> {
+        FieldElementImpl::from_witness_limbs(limbs).map(Self)
+    }
+
     pub fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
         FieldElementImpl::from_bytes(bytes).map(Self)
     }

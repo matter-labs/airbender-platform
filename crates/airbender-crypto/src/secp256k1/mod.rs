@@ -8,6 +8,9 @@ mod points;
 mod recover;
 pub mod scalars;
 
+#[cfg(all(feature = "secp256k1-recovery-witness", target_pointer_width = "64", any(not(feature = "bigint_ops"), target_arch = "riscv64")))]
+pub mod witness;
+
 #[cfg(test)]
 mod test_vectors;
 
