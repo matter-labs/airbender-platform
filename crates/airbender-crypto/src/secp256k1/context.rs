@@ -21,6 +21,18 @@ pub struct ECMultContext {
 #[cfg(feature = "secp256k1-static-context")]
 pub(crate) const ECRECOVER_CONTEXT: ECMultContext = ECMultContext::const_new();
 
+#[cfg(all(feature = "secp256k1-recovery-witness", target_pointer_width = "64", any(not(feature = "bigint_ops"), target_arch = "riscv64")))]
+pub(super) static WITNESS_TABLES: [[AffineStorage; ECMULT_TABLE_SIZE_G]; 2] = {
+    use const_for::const_for;
+    let mut tables = [[AffineStorage::DEFAULT; ECMULT_TABLE_SIZE_G]; 2];
+    let mut point = JacobianConst::GENERATOR;
+    const_for!(_ in 0..64 => { point = point.double(None); });
+    ECMultContext::compute_table(&mut tables[0], &point);
+    const_for!(_ in 0..128 => { point = point.double(None); });
+    ECMultContext::compute_table(&mut tables[1], &point);
+    tables
+};
+
 impl ECMultContext {
     /// Creates a new context instance on the stack.
     /// Calling this function in runtime is likely to cause stack overflow.

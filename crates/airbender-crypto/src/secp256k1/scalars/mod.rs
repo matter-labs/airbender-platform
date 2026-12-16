@@ -38,10 +38,10 @@ impl Scalar {
     pub const ONE: Self = Self(ScalarInner::ONE);
     #[cfg(test)]
     pub(crate) const ORDER: Self = Self(ScalarInner::ORDER);
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "secp256k1-recovery-witness", target_pointer_width = "64", any(not(feature = "bigint_ops"), target_arch = "riscv64"))))]
     pub(crate) const MINUS_LAMBDA: Self = Self(ScalarInner::MINUS_LAMBDA);
 
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "secp256k1-recovery-witness", target_pointer_width = "64", any(not(feature = "bigint_ops"), target_arch = "riscv64"))))]
     pub(crate) const fn from_bytes_unchecked(bytes: &[u8; 32]) -> Self {
         Self(ScalarInner::from_be_bytes_unchecked(bytes))
     }

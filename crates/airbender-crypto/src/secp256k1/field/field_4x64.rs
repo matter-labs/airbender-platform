@@ -371,6 +371,12 @@ impl FieldElement4x64 {
         Self(limbs)
     }
 
+    #[inline(always)]
+    #[cfg(all(feature = "secp256k1-recovery-witness", target_arch = "riscv64", target_os = "none", not(debug_assertions)))]
+    pub(super) fn from_witness_limbs(limbs: [u64; 4]) -> Option<Self> {
+        (!is_at_least_p(&limbs)).then_some(Self(limbs))
+    }
+
     /// The element of canonical big-endian bytes, `None` for the modulus or above
     #[inline(always)]
     pub(super) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
