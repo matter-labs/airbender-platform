@@ -114,6 +114,20 @@ pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     (out, mask)
 }
 
+#[cfg(not(binbender_carry_ops))]
+#[inline(always)]
+pub(crate) fn sub_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
+    let (r, borrow) = sub(a, b);
+    (r, (borrow as u64).wrapping_neg())
+}
+
+#[cfg(not(binbender_carry_ops))]
+#[inline(always)]
+pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
+    let (r, carry) = add(a, b);
+    (r, (carry as u64).wrapping_neg())
+}
+
 /// The portable chain: `a op= b` limb by limb, and the carry or borrow out
 macro_rules! portable_chain {
     ($a:expr, $b:expr, $overflow:ident) => {{

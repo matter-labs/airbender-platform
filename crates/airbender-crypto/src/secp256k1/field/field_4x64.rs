@@ -406,38 +406,17 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 #[inline(always)]
 fn sub_two(a: &[u64; 4], b: &[u64; 4], c: &[u64; 4]) -> [u64; 4] {
     hit!(SubTwo);
-    #[cfg(binbender_carry_ops)]
-    let (r, borrow) = {
-        let (r, first) = crate::limb_carry::sub(*a, b);
-        let (r, second) = crate::limb_carry::sub(r, c);
-        (r, u64::from(first) + u64::from(second))
-    };
-    #[cfg(not(binbender_carry_ops))]
-    let (r, borrow) = {
-        let (difference, first) = a[0].overflowing_sub(b[0]);
-        let (r0, second) = difference.overflowing_sub(c[0]);
-        let mut borrow = first as u64 + second as u64;
-        let mut r = [r0, 0, 0, 0];
-        let mut i = 1;
-        while i < 4 {
-            let (difference, first) = a[i].overflowing_sub(b[i]);
-            let (difference, second) = difference.overflowing_sub(c[i]);
-            let (difference, third) = difference.overflowing_sub(borrow);
-            r[i] = difference;
-            // at most two: the limb is at least `-(2^65 - 2) - 2`
-            borrow = first as u64 + second as u64 + third as u64;
-            i += 1;
-        }
-        (r, borrow)
-    };
+    let (r, first) = crate::limb_carry::sub_mask(*a, b);
+    let (r, second) = crate::limb_carry::sub_mask(r, c);
+    let correction = (first & C) + (second & C);
     #[cfg(test)]
-    if borrow != 0 {
+    if correction != 0 {
         hit!(SubTwoBorrow);
-        if borrow == 2 {
+        if correction == 2 * C {
             hit!(SubTwoBorrows);
         }
     }
-    let (r0, underflow) = r[0].overflowing_sub(borrow * C);
+    let (r0, underflow) = r[0].overflowing_sub(correction);
     if underflow {
         hit!(SubTwoSecondBorrow);
         return borrow_up(r0, r[1], r[2], r[3]);
@@ -632,7 +611,24 @@ impl FieldElement4x64 {
 
     #[inline(always)]
     pub(super) fn triple_in_place(&mut self) {
-        self.0 = mul_small(&self.0, 3);
+        hit!(Small);
+        // The two carries give the high limb of 3a. Each contributes C
+        // to the low word, with at most one carry into the next word.
+        let (twice, first) = crate::limb_carry::add_mask(self.0, &self.0);
+        let ([r0, r1, r2, r3], second) = crate::limb_carry::add_mask(twice, &self.0);
+        let correction = (first & C) + (second & C);
+        #[cfg(test)]
+        if correction != 0 {
+            hit!(SmallFold);
+        }
+        let (r0, carry) = r0.overflowing_add(correction);
+        let (sum, overflow) = r1.overflowing_add(carry as u64);
+        self.0 = if overflow {
+            hit!(SmallSecondCarry);
+            carry_up(r0, r1, r2, r3, 1)
+        } else {
+            [r0, sum, r2, r3]
+        };
     }
 
     #[inline(always)]
@@ -1880,6 +1876,7 @@ mod tests {
         let mut r = *a;
         r.triple_in_place();
         assert_eq!(residue(&r), &ia * 3u32 % &p);
+        assert_eq!(r.0, mul_small(&a.0, 3));
 
         for small in [0, 1, 2, 3, 7, 8, 977, 0xffff_fc31, u32::MAX - 1, u32::MAX] {
             let mut r = *a;

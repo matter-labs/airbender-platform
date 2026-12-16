@@ -323,6 +323,19 @@ impl ScalarInner {
         self.0 = if !borrow || c != 0 { reduced } else { r };
     }
 
+    #[cfg(binbender_carry_ops)]
+    #[inline(always)]
+    fn mul_wide(&mut self, rhs: &mut Self) {
+        let mut wide = core::mem::MaybeUninit::<[[u64; 4]; 2]>::uninit();
+        // SAFETY: the two four-limb inputs are disjoint from the aligned
+        // output and the routine initializes all eight limbs, low half first.
+        [self.0, rhs.0] = unsafe {
+            limb_carry::bp_limb_product4(wide.as_mut_ptr().cast(), self.0.as_ptr(), rhs.0.as_ptr());
+            wide.assume_init()
+        };
+    }
+
+    #[cfg(not(binbender_carry_ops))]
     // stores lower bits in self, higher in rhs
     fn mul_wide(&mut self, rhs: &mut Self) {
         let a = self.0;
