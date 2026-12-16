@@ -242,13 +242,8 @@ fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
     ([t0, t1, t2, t3], [t4, t5, t6, t7])
 }
 
-/// `a + b` folded below `2^256`.
-///
-/// A carry of `2^256` (for every other pair of uniform operands) is `C`, added to the lowest
-/// limb without a branch. That addition carries only if the limb is `2^64 - C` or more: the
-/// cold path.
 #[inline(always)]
-fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+fn add_mask(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     #[cfg(target_arch = "riscv64")]
     let ([r0, r1, r2, r3], mask) = carry::add_mask(*a, b);
     #[cfg(not(target_arch = "riscv64"))]
@@ -261,6 +256,26 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     };
     #[cfg(not(target_arch = "riscv64"))]
     let mask = (carry as u64).wrapping_neg();
+    ([r0, r1, r2, r3], mask)
+}
+
+#[inline(always)]
+fn triple(a: &[u64; 4]) -> [u64; 4] {
+    let (twice, first) = add_mask(a, a);
+    let ([r0, r1, r2, r3], second) = add_mask(&twice, a);
+    let correction = (first & C) + (second & C);
+    let (r0, carry) = r0.overflowing_add(correction);
+    settle([r0, r1, r2, r3], carry as u64)
+}
+
+/// `a + b` folded below `2^256`.
+///
+/// A carry of `2^256` (for every other pair of uniform operands) is `C`, added to the lowest
+/// limb without a branch. That addition carries only if the limb is `2^64 - C` or more: the
+/// cold path.
+#[inline(always)]
+fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    let ([r0, r1, r2, r3], mask) = add_mask(a, b);
     let (r0, overflow) = r0.overflowing_add(mask & C);
     if overflow {
         return carry_up(r0, r1, r2, r3, 1);
@@ -268,13 +283,9 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     [r0, r1, r2, r3]
 }
 
-/// `a - b` brought back below `2^256`.
-///
-/// A borrow of `2^256` (for every other pair of uniform operands) is `C`, subtracted from the
-/// lowest limb without a branch. That subtraction borrows only if the limb is below `C`: the
-/// cold path.
+/// Return the wrapping difference and an all-ones borrow mask.
 #[inline(always)]
-fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+fn subtract(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     #[cfg(target_arch = "riscv64")]
     let ([r0, r1, r2, r3], mask) = carry::sub_mask(*a, b);
     #[cfg(not(target_arch = "riscv64"))]
@@ -287,11 +298,22 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     };
     #[cfg(not(target_arch = "riscv64"))]
     let mask = (borrow as u64).wrapping_neg();
-    let (r0, underflow) = r0.overflowing_sub(mask & C);
+    ([r0, r1, r2, r3], mask)
+}
+
+#[inline(always)]
+fn fold_borrow([r0, r1, r2, r3]: [u64; 4], correction: u64) -> [u64; 4] {
+    let (r0, underflow) = r0.overflowing_sub(correction);
     if underflow {
         return borrow_up(r0, r1, r2, r3);
     }
     [r0, r1, r2, r3]
+}
+
+#[inline(always)]
+fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    let (r, mask) = subtract(a, b);
+    fold_borrow(r, mask & C)
 }
 
 /// `a * small` folded below `2^256`.
@@ -416,7 +438,7 @@ impl FieldElement4x64 {
     #[inline(always)]
     pub(super) fn mul_int_in_place(&mut self, rhs: u32) {
         self.0 = match rhs {
-            3 => add(&add(&self.0, &self.0), &self.0),
+            3 => triple(&self.0),
             8 => {
                 let twice = add(&self.0, &self.0);
                 let four = add(&twice, &twice);
@@ -439,6 +461,16 @@ impl FieldElement4x64 {
     #[inline(always)]
     pub(super) fn double_in_place(&mut self) {
         self.0 = add(&self.0, &self.0);
+    }
+
+    // Each wrap subtracts C. Folding both at once needs at most one
+    // borrow from the next limb because 2C fits in a word.
+    #[cfg(any(test, feature = "secp256k1-recovery-witness"))]
+    #[inline(always)]
+    pub(in crate::secp256k1) fn sub_two(&mut self, b: &Self, c: &Self) {
+        let (r, first) = subtract(&self.0, &b.0);
+        let (r, second) = subtract(&r, &c.0);
+        self.0 = fold_borrow(r, (first & C) + (second & C));
     }
 
     #[inline(always)]
@@ -584,6 +616,12 @@ mod tests {
             }
             for b in cases {
                 let bv = integer(b) % &p;
+                for c in cases {
+                    let cv = integer(c) % &p;
+                    let mut r = FieldElement4x64(a);
+                    r.sub_two(&FieldElement4x64(b), &FieldElement4x64(c));
+                    assert_eq!(residue(r), (&av + &p + &p - &bv - cv) % &p);
+                }
                 let mut x = FieldElement4x64(a);
                 let rhs = FieldElement4x64(b);
                 x.mul_in_place(&rhs);
