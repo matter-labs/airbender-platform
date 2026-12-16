@@ -43,9 +43,14 @@ fn difference(a: &FieldElement, b: &FieldElement) -> FieldElement {
 fn square_less(a: &FieldElement, b: &FieldElement, c: &FieldElement) -> FieldElement {
     let mut r = *a;
     r.square_in_place();
-    r.sub_in_place(b);
-    r = reduced(r);
-    r.sub_in_place(c);
+    #[cfg(all(target_arch = "riscv64", target_os = "none", not(debug_assertions)))]
+    r.0.sub_two(&b.0, &c.0);
+    #[cfg(not(all(target_arch = "riscv64", target_os = "none", not(debug_assertions))))]
+    {
+        r.sub_in_place(b);
+        r = reduced(r);
+        r.sub_in_place(c);
+    }
     reduced(r)
 }
 
