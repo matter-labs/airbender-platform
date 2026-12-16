@@ -1,7 +1,7 @@
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 mod fe32_delegation;
 
@@ -12,7 +12,7 @@ use core::ops::MulAssign;
 cfg_if::cfg_if! {
     if #[cfg(any(
         all(target_arch = "riscv32", feature = "bigint_ops"),
-        feature = "proving"
+        all(feature = "proving", not(target_arch = "riscv64"))
     ))] {
         pub(super) use fe32_delegation::FieldElement;
     } else {
@@ -141,7 +141,7 @@ impl FieldElementConst {
 
     #[cfg(not(any(
         all(target_arch = "riscv32", feature = "bigint_ops"),
-        feature = "proving"
+        all(feature = "proving", not(target_arch = "riscv64"))
     )))]
     pub(super) const fn to_fe(self) -> FieldElement {
         self
@@ -149,7 +149,7 @@ impl FieldElementConst {
 
     #[cfg(any(
         all(target_arch = "riscv32", feature = "bigint_ops"),
-        feature = "proving"
+        all(feature = "proving", not(target_arch = "riscv64"))
     ))]
     pub(super) const fn to_fe(self) -> FieldElement {
         use crate::ark_ff_delegation::BigInt;

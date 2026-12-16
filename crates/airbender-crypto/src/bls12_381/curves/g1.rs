@@ -13,13 +13,13 @@ use ruint::aliases::U512;
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 use crate::ark_ff_delegation::{BigIntMacro as BigInt, MontFp};
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 use ark_ff::{BigInt, MontFp};
 use ark_serialize::{Compress, SerializationError};

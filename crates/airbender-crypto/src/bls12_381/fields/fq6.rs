@@ -2,13 +2,13 @@ use super::{Fq, Fq2, Fq2Config};
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 use crate::ark_ff_delegation::MontFp;
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 use ark_ff::MontFp;
 use ark_ff::{AdditiveGroup, Field, Fp6, Fp6Config};

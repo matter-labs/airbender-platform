@@ -1,21 +1,21 @@
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 mod fq;
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 pub use self::fq::Fq;
 
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 pub use ark_bn254::Fq;
 

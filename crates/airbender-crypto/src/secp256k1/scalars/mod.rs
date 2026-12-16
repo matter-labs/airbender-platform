@@ -5,21 +5,21 @@ use cfg_if::cfg_if;
 
 mod invert;
 
-#[cfg(all(target_pointer_width = "64", not(feature = "bigint_ops")))]
+#[cfg(all(target_pointer_width = "64", not(all(feature = "bigint_ops", not(target_arch = "riscv64")))))]
 mod scalar64;
 
-#[cfg(all(target_pointer_width = "32", not(feature = "bigint_ops")))]
+#[cfg(all(target_pointer_width = "32", not(all(feature = "bigint_ops", not(target_arch = "riscv64")))))]
 mod scalar32;
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 pub(crate) mod scalar32_delegation;
 
 cfg_if! {
-    if #[cfg(feature = "bigint_ops")] {
+    if #[cfg(all(feature = "bigint_ops", not(target_arch = "riscv64")))] {
         use scalar32_delegation::ScalarInner;
     } else if #[cfg(target_pointer_width = "32")] {
         use scalar32::ScalarInner;
@@ -229,7 +229,7 @@ mod tests {
             let (r1, r2) = k.decompose();
             let lambda = -Scalar::MINUS_LAMBDA;
 
-            #[cfg(feature = "bigint_ops")]
+            #[cfg(all(feature = "bigint_ops", not(target_arch = "riscv64")))]
             {
                 r1 = Scalar(r1.0.to_representation());
                 r2 = Scalar(r2.0.to_representation());
@@ -237,7 +237,7 @@ mod tests {
 
             prop_assert_eq!(r1 + r2 * lambda, k);
 
-            #[cfg(feature = "bigint_ops")]
+            #[cfg(all(feature = "bigint_ops", not(target_arch = "riscv64")))]
             {
                 r1 = Scalar(r1.0.to_integer());
                 r2 = Scalar(r2.0.to_integer());

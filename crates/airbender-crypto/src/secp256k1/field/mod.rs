@@ -2,30 +2,30 @@ use crate::k256::FieldBytes;
 use cfg_if::cfg_if;
 use core::ops::{AddAssign, MulAssign, SubAssign};
 
-#[cfg(any(target_arch = "riscv32", test, feature = "proving"))]
+#[cfg(any(target_arch = "riscv32", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod field_10x26;
-#[cfg(any(target_arch = "riscv32", test, feature = "proving"))]
+#[cfg(any(target_arch = "riscv32", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod mod_inv32;
 
-#[cfg(any(target_pointer_width = "64", test, feature = "proving"))]
+#[cfg(any(target_pointer_width = "64", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod field_5x52;
-#[cfg(any(target_pointer_width = "64", test, feature = "proving"))]
+#[cfg(any(target_pointer_width = "64", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod mod_inv64;
 
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 mod field_8x32;
 
-#[cfg(all(debug_assertions, not(feature = "bigint_ops")))]
+#[cfg(all(debug_assertions, not(all(feature = "bigint_ops", not(target_arch = "riscv64")))))]
 mod field_impl;
 
 cfg_if! {
-    if #[cfg(all(debug_assertions, not(feature = "bigint_ops")))] {
+    if #[cfg(all(debug_assertions, not(all(feature = "bigint_ops", not(target_arch = "riscv64")))))] {
         use field_impl::{FieldElementImpl as FieldElementImplConst, FieldElementImpl, FieldStorageImpl};
-    } else if #[cfg(feature = "bigint_ops")] {
+    } else if #[cfg(all(feature = "bigint_ops", not(target_arch = "riscv64")))] {
         use field_10x26::{FieldElement10x26 as FieldElementImplConst, FieldStorage10x26 as FieldStorageImpl};
         use field_8x32::FieldElement8x32 as FieldElementImpl;
     } else if #[cfg(target_pointer_width = "64")] {

@@ -5,13 +5,13 @@ use ark_serialize::SerializationError;
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 use crate::ark_ff_delegation::BigInt;
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 use ark_ff::BigInt;
 
@@ -76,7 +76,7 @@ impl EncodingFlags {
 #[cfg(not(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 )))]
 pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
     let mut tmp = BigInt::new([0, 0, 0, 0, 0, 0]);
@@ -97,7 +97,7 @@ pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
 #[cfg(any(
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
-    feature = "proving"
+    all(feature = "proving", not(target_arch = "riscv64"))
 ))]
 pub(crate) fn deserialize_fq(bytes: [u8; 48]) -> Option<Fq> {
     let mut tmp = BigInt::new([0, 0, 0, 0, 0, 0, 0, 0]);

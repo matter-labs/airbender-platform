@@ -115,19 +115,19 @@ impl TransitionMatrix {
     /// Multiplies `2^-62 * self` with `[f, g]`
     fn updaet_fg62(&self, len: usize, f: &Signed62, g: &Signed62) -> (Signed62, Signed62) {
         const M62: i64 = (u64::MAX >> 2) as i64;
-        let u = self.u as i128;
-        let v = self.v as i128;
-        let q = self.q as i128;
-        let r = self.r as i128;
+        let u = self.u;
+        let v = self.v;
+        let q = self.q;
+        let r = self.r;
 
-        let mut fi = f.0[0] as i128;
-        let mut gi = g.0[0] as i128;
+        let mut fi = f.0[0];
+        let mut gi = g.0[0];
 
         let mut f_out = Signed62::ZERO;
         let mut g_out = Signed62::ZERO;
 
-        let mut cf = u * fi + v * gi;
-        let mut cg = q * fi + r * gi;
+        let mut cf = signed_product(u, fi) + signed_product(v, gi);
+        let mut cg = signed_product(q, fi) + signed_product(r, gi);
 
         debug_assert!(cf as i64 & M62 == 0);
         debug_assert!(cg as i64 & M62 == 0);
@@ -135,11 +135,11 @@ impl TransitionMatrix {
         cg >>= 62;
 
         for i in 1..len {
-            fi = f.0[i] as i128;
-            gi = g.0[i] as i128;
+            fi = f.0[i];
+            gi = g.0[i];
 
-            cf += u * fi + v * gi;
-            cg += q * fi + r * gi;
+            cf += signed_product(u, fi) + signed_product(v, gi);
+            cg += signed_product(q, fi) + signed_product(r, gi);
 
             f_out.0[i - 1] = cf as i64 & M62;
             g_out.0[i - 1] = cg as i64 & M62;
@@ -166,36 +166,36 @@ impl TransitionMatrix {
         let mut d_out = Signed62::ZERO;
         let mut e_out = Signed62::ZERO;
 
-        let d0 = d.0[0] as i128;
-        let d1 = d.0[1] as i128;
-        let d2 = d.0[2] as i128;
-        let d3 = d.0[3] as i128;
-        let d4 = d.0[4] as i128;
+        let d0 = d.0[0];
+        let d1 = d.0[1];
+        let d2 = d.0[2];
+        let d3 = d.0[3];
+        let d4 = d.0[4];
 
-        let e0 = e.0[0] as i128;
-        let e1 = e.0[1] as i128;
-        let e2 = e.0[2] as i128;
-        let e3 = e.0[3] as i128;
-        let e4 = e.0[4] as i128;
+        let e0 = e.0[0];
+        let e1 = e.0[1];
+        let e2 = e.0[2];
+        let e3 = e.0[3];
+        let e4 = e.0[4];
 
-        let u = self.u as i128;
-        let v = self.v as i128;
-        let q = self.q as i128;
-        let r = self.r as i128;
+        let u = self.u;
+        let v = self.v;
+        let q = self.q;
+        let r = self.r;
 
         let sd = d.0[4] >> 63;
         let se = e.0[4] >> 63;
         let mut md = (self.u & sd) + (self.v & se);
         let mut me = (self.q & sd) + (self.r & se);
 
-        let mut cd = u * d0 + v * e0;
-        let mut ce = q * d0 + r * e0;
+        let mut cd = signed_product(u, d0) + signed_product(v, e0);
+        let mut ce = signed_product(q, d0) + signed_product(r, e0);
 
         md -= (mod_info.modulus_inv62.wrapping_mul(cd as u64) as i64).wrapping_add(md) & m62 as i64;
         me -= (mod_info.modulus_inv62.wrapping_mul(ce as u64) as i64).wrapping_add(me) & m62 as i64;
 
-        cd += mod_info.modulus.0[0] as i128 * md as i128;
-        ce += mod_info.modulus.0[0] as i128 * me as i128;
+        cd += signed_product(mod_info.modulus.0[0], md);
+        ce += signed_product(mod_info.modulus.0[0], me);
 
         debug_assert!(cd as u64 & m62 == 0);
         debug_assert!(ce as u64 & m62 == 0);
@@ -203,12 +203,12 @@ impl TransitionMatrix {
         cd >>= 62;
         ce >>= 62;
 
-        cd += u * d1 + v * e1;
-        ce += q * d1 + r * e1;
+        cd += signed_product(u, d1) + signed_product(v, e1);
+        ce += signed_product(q, d1) + signed_product(r, e1);
 
         if mod_info.modulus.0[1] != 0 {
-            cd += mod_info.modulus.0[1] as i128 * md as i128;
-            ce += mod_info.modulus.0[1] as i128 * md as i128;
+            cd += signed_product(mod_info.modulus.0[1], md);
+            ce += signed_product(mod_info.modulus.0[1], md);
         }
 
         d_out.0[0] = (cd as u64 & m62) as i64;
@@ -217,12 +217,12 @@ impl TransitionMatrix {
         cd >>= 62;
         ce >>= 62;
 
-        cd += u * d2 + v * e2;
-        ce += q * d2 + r * e2;
+        cd += signed_product(u, d2) + signed_product(v, e2);
+        ce += signed_product(q, d2) + signed_product(r, e2);
 
         if mod_info.modulus.0[2] != 0 {
-            cd += mod_info.modulus.0[2] as i128 * md as i128;
-            ce += mod_info.modulus.0[2] as i128 * md as i128;
+            cd += signed_product(mod_info.modulus.0[2], md);
+            ce += signed_product(mod_info.modulus.0[2], md);
         }
 
         d_out.0[1] = (cd as u64 & m62) as i64;
@@ -231,12 +231,12 @@ impl TransitionMatrix {
         cd >>= 62;
         ce >>= 62;
 
-        cd += u * d3 + v * e3;
-        ce += q * d3 + r * e3;
+        cd += signed_product(u, d3) + signed_product(v, e3);
+        ce += signed_product(q, d3) + signed_product(r, e3);
 
         if mod_info.modulus.0[2] != 0 {
-            cd += mod_info.modulus.0[3] as i128 * md as i128;
-            ce += mod_info.modulus.0[3] as i128 * md as i128;
+            cd += signed_product(mod_info.modulus.0[3], md);
+            ce += signed_product(mod_info.modulus.0[3], md);
         }
 
         d_out.0[2] = (cd as u64 & m62) as i64;
@@ -245,8 +245,8 @@ impl TransitionMatrix {
         cd >>= 62;
         ce >>= 62;
 
-        cd += u * d4 + v * e4 + mod_info.modulus.0[4] as i128 * md as i128;
-        ce += q * d4 + r * e4 + mod_info.modulus.0[4] as i128 * me as i128;
+        cd += signed_product(u, d4) + signed_product(v, e4) + signed_product(mod_info.modulus.0[4], md);
+        ce += signed_product(q, d4) + signed_product(r, e4) + signed_product(mod_info.modulus.0[4], me);
 
         d_out.0[3] = (cd as u64 & m62) as i64;
         e_out.0[3] = (ce as u64 & m62) as i64;
@@ -539,4 +539,13 @@ mod tests {
         assert_eq!(Signed62::ONE * 1, Signed62::ONE);
         assert_eq!(Signed62::ONE * (-1), -Signed62::ONE);
     }
+}
+
+
+#[inline(always)]
+fn signed_product(a: i64, b: i64) -> i128 {
+    // Zmmul includes signed high products that the restricted guest must lower.
+    let product = (a as u64 as u128) * (b as u64 as u128);
+    let correction = (b & (a >> 63)).wrapping_add(a & (b >> 63));
+    product.wrapping_sub((correction as u128) << 64) as i128
 }
