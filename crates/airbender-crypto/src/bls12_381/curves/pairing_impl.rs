@@ -398,3 +398,38 @@ mod test {
         dbg!(t);
     }
 }
+
+#[cfg(target_arch = "riscv64")]
+impl Bls12_381 {
+    pub(crate) fn check_residue(
+        p: G1Affine,
+        proof: G1Affine,
+        q: &G2PreparedNoAlloc,
+        c: Fq12,
+    ) -> bool {
+        use crate::bls12_381::consts::PREPARED_G2_GENERATOR;
+        let g = &PREPARED_G2_GENERATOR;
+        // Before negative-X conjugation, f * c^(p-X) must lie in Fq6*.
+        let mut acc = c;
+        let mut i = 0;
+        for bit in BitIteratorBE::without_leading_zeros(Config::X).skip(1) {
+            acc.square_in_place();
+            if bit {
+                acc *= c;
+            }
+            for _ in 0..=bit as usize {
+                if !p.infinity {
+                    Self::ell(&mut acc, &g.ell_coeffs[i], &p);
+                }
+                if !proof.infinity && !q.infinity {
+                    Self::ell(&mut acc, &q.ell_coeffs[i], &proof);
+                }
+                i += 1;
+            }
+        }
+        let mut cp = c;
+        cp.frobenius_map_in_place(1);
+        acc *= cp;
+        acc.c1.is_zero() && !acc.c0.is_zero()
+    }
+}

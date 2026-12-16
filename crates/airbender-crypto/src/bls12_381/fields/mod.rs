@@ -17,6 +17,7 @@ pub mod fq;
 pub use self::fq::Fq;
 
 #[cfg(not(any(
+    target_arch = "riscv64",
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
     all(feature = "proving", not(target_arch = "riscv64"))
@@ -24,6 +25,7 @@ pub use self::fq::Fq;
 pub use ark_bls12_381::Fq;
 
 #[cfg(not(any(
+    target_arch = "riscv64",
     all(target_arch = "riscv32", feature = "bigint_ops"),
     test,
     all(feature = "proving", not(target_arch = "riscv64"))
@@ -51,3 +53,8 @@ pub use self::fq6::*;
 
 pub mod fq12;
 pub use self::fq12::*;
+
+#[cfg(target_arch = "riscv64")]
+mod carry;
+#[cfg(target_arch = "riscv64")]
+pub use carry::{Fq, Fr};
