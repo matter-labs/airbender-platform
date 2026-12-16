@@ -9,6 +9,8 @@ mod mod_inv32;
 
 #[cfg(any(target_pointer_width = "64", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod field_5x52;
+#[cfg(any(all(target_arch = "riscv64", target_os = "none"), all(test, target_pointer_width = "64", target_endian = "little")))]
+mod field_4x64;
 #[cfg(any(target_pointer_width = "64", test, all(feature = "proving", not(target_arch = "riscv64"))))]
 mod mod_inv64;
 
@@ -28,6 +30,9 @@ cfg_if! {
     } else if #[cfg(all(feature = "bigint_ops", not(target_arch = "riscv64")))] {
         use field_10x26::{FieldElement10x26 as FieldElementImplConst, FieldStorage10x26 as FieldStorageImpl};
         use field_8x32::FieldElement8x32 as FieldElementImpl;
+    } else if #[cfg(all(target_arch = "riscv64", target_os = "none"))] {
+        use field_4x64::FieldElement4x64 as FieldElementImpl;
+        use field_5x52::{FieldElement5x52 as FieldElementImplConst, FieldStorage5x52 as FieldStorageImpl};
     } else if #[cfg(target_pointer_width = "64")] {
         use field_5x52::{FieldElement5x52 as FieldElementImpl, FieldElement5x52 as FieldElementImplConst, FieldStorage5x52 as FieldStorageImpl};
     } else if #[cfg(target_pointer_width = "32")] {
@@ -302,6 +307,9 @@ impl FieldStorage {
     pub(crate) const DEFAULT: Self = Self(FieldStorageImpl::DEFAULT);
 
     pub(crate) fn to_field_elem(self) -> FieldElement {
+        #[cfg(all(target_arch = "riscv64", target_os = "none"))]
+        return FieldElement(FieldElementImpl::from_storage_5x52(self.0));
+        #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
         FieldElement(self.0.to_field_elem())
     }
 }

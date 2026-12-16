@@ -527,7 +527,7 @@ impl FieldElement5x52 {
 
 #[derive(Debug, Clone, Copy)]
 
-pub(super) struct FieldStorage5x52([u64; 4]);
+pub(super) struct FieldStorage5x52(pub(super) [u64; 4]);
 
 impl FieldStorage5x52 {
     pub(super) const DEFAULT: Self = Self([0; 4]);
