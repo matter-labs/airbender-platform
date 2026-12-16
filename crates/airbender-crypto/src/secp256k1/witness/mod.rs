@@ -78,8 +78,14 @@ impl<I: Iterator<Item = u64>> Slopes for Reader<I> {
         let slope = self.field()?;
         let mut check = denominator;
         check *= slope;
-        check -= numerator;
-        if !check.normalizes_to_zero() {
+        #[cfg(all(target_arch = "riscv64", target_os = "none", not(debug_assertions)))]
+        let valid = check.0.same_residue(&numerator.0);
+        #[cfg(not(all(target_arch = "riscv64", target_os = "none", not(debug_assertions))))]
+        let valid = {
+            check -= numerator;
+            check.normalizes_to_zero()
+        };
+        if !valid {
             return Err("invalid recovery slope");
         }
         Ok(slope)
