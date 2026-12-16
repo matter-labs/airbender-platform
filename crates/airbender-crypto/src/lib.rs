@@ -119,3 +119,6 @@ pub fn parse_u256_be<const N: usize>(input: &[u8; N]) -> BigInt<4> {
     }
     BigInt::new(repr)
 }
+
+#[cfg(any(all(target_arch = "riscv64", target_os = "none"), all(test, target_pointer_width = "64", target_endian = "little")))]
+mod byte_order64;
