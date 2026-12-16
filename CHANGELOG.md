@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/matter-labs/airbender-platform/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* switch main to Airbender v3 ([#111](https://github.com/matter-labs/airbender-platform/issues/111))
+* depend on public zksync-airbender V2 ([#100](https://github.com/matter-labs/airbender-platform/issues/100))
+
+### Features
+
+* depend on public zksync-airbender V2 ([#100](https://github.com/matter-labs/airbender-platform/issues/100)) ([b6ce3dd](https://github.com/matter-labs/airbender-platform/commit/b6ce3dd1252bfbda8e42b77fdd868e81c54b7bdc))
+* switch main to Airbender v3 ([#111](https://github.com/matter-labs/airbender-platform/issues/111)) ([bbe0858](https://github.com/matter-labs/airbender-platform/commit/bbe08587f898eadba236cf85b69d573899f7fba2))
+
 ## [0.3.0](https://github.com/matter-labs/airbender-platform/compare/v0.2.4...v0.3.0) (2026-08-25)
 
 
