@@ -108,7 +108,8 @@ impl Prover for DevProver {
 
         Ok(ProveResult {
             proof,
-            cycles,
+            final_layer_cycles: cycles,
+            program_cycles: cycles,
             receipt,
         })
     }

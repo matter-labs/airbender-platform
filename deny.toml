@@ -12,6 +12,8 @@ ignore = [
     "RUSTSEC-2024-0436", # `paste` unmaintained, not a risk for us
     "RUSTSEC-2024-0388", # `derivative` unmaintained, not a risk for us
     "RUSTSEC-2025-0141", # `bincode` unmaintained, to be migrated to a new crate
+    { id = "RUSTSEC-2026-0387", reason = "`crypto-bigint` 0.5 timing side channels. Pulled in only via `k256`/`p256` 0.13, which `airbender-crypto` uses for ecrecover and P-256 verification over public inputs (no secret-key operations outside tests). The fix (>= 0.7.6) requires the semver-breaking `k256`/`p256` 0.14 migration, and `airbender-crypto` re-exports both crates in its public API. Remove when migrating to `k256`/`p256` 0.14." },
+    { id = "RUSTSEC-2026-0344", reason = "`ruzstd` 0.8 decompression bomb (DoS only). Pulled in only via upstream `zksync-airbender` `riscv_transpiler` (flamegraph) -> `addr2line` 0.25 -> `object` 0.37, which reads the DWARF of a developer-supplied guest ELF when profiling. The fix (>= 0.9.1) needs `object` >= 0.40, i.e. an upstream `zksync-airbender` bump. Remove once the pinned `zksync-airbender` rev no longer uses `ruzstd` 0.8." },
 ]
 
 [licenses]

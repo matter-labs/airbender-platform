@@ -198,14 +198,14 @@ impl<const SHA3: bool> MiniDigest for Keccak256Core<SHA3> {
 
     #[inline(always)]
     fn finalize(mut self) -> Self::HashOutput {
-        keccak_pad::<SHA3>(&mut self.state.0, self.filled_bytes);
+        keccak_pad::<SHA3>(self.state.as_words_mut(), self.filled_bytes);
         keccak_f1600(&mut self.state);
         unsafe { self.state.0.as_ptr().cast::<[u8; 32]>().read() }
     }
 
     #[inline(always)]
     fn finalize_reset(&mut self) -> Self::HashOutput {
-        keccak_pad::<SHA3>(&mut self.state.0, self.filled_bytes);
+        keccak_pad::<SHA3>(self.state.as_words_mut(), self.filled_bytes);
         keccak_f1600(&mut self.state);
         let output = unsafe { self.state.0.as_ptr().cast::<[u8; 32]>().read() };
         for dst in self.state.0.iter_mut() {

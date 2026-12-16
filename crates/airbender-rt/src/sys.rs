@@ -38,7 +38,7 @@ pub fn emit_cycle_marker() {
 
 #[cfg(target_arch = "riscv32")]
 pub fn exit_success(words: &[u32; 8]) -> ! {
-    riscv_common::zksync_os_finish_success(words)
+    riscv_common::guest_exit_success(words)
 }
 
 #[cfg(not(target_arch = "riscv32"))]
@@ -48,7 +48,7 @@ pub fn exit_success(_words: &[u32; 8]) -> ! {
 
 #[cfg(target_arch = "riscv32")]
 pub fn exit_error() -> ! {
-    riscv_common::zksync_os_finish_error()
+    riscv_common::guest_exit_error()
 }
 
 #[cfg(not(target_arch = "riscv32"))]

@@ -29,7 +29,7 @@ Or directly from the repository:
 cargo install --git https://github.com/matter-labs/airbender-platform --branch main cargo-airbender --force
 ```
 
-GPU support is enabled by default, so `prove --backend gpu` and `generate-vk` work out of the box. To install without GPU support:
+GPU support is enabled by default, so `prove --backend gpu` and `generate-vk` work out of the box. To install without GPU support (required on macOS, where CUDA is unavailable):
 
 ```sh
 cargo install --path crates/cargo-airbender --no-default-features --force
@@ -127,10 +127,10 @@ Or with the GPU backend (requires [compatible hardware](#proving-hardware)):
 ```sh
 cargo airbender prove ./dist/app/app.bin --input ./input.hex --output ./proof.bin --backend gpu --level base
 cargo airbender generate-vk ./dist/app/app.bin --output ./vk.bin --level base
-cargo airbender verify-proof ./proof.bin --vk ./vk.bin
+cargo airbender verify-proof ./proof.bin --vk ./vk.bin --app-bin ./dist/app/app.bin
 ```
 
-Real proving defaults to 100-bit security. Add `--security 80` to both `prove` and `generate-vk` only when you need legacy 80-bit artifacts.
+Real proving uses 100-bit security.
 
 For non-trivial inputs, use the host-side `Inputs::push(...)` API and `write_hex_file(...)` to generate input files. See [Host Program API](./02-host-program-api.md).
 

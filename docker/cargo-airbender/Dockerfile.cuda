@@ -1,4 +1,6 @@
-FROM nvidia/cuda:12.9.1-devel-ubuntu22.04 AS rust-base
+# The pinned zksync-airbender GPU stack needs CUDA 13 (its gpu_core includes NVTX
+# headers CUDA 12 does not ship); keep this aligned with the GPU CI image.
+FROM nvidia/cuda:13.3.1-devel-ubuntu26.04 AS rust-base
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG RUST_TOOLCHAIN=nightly-2026-08-09
@@ -28,8 +30,8 @@ RUN apt-get update && \
         wget && \
     rm -rf /var/lib/apt/lists/*
 
-# The CUDA native build requires newer CUDA language handling than Ubuntu
-# 22.04's packaged CMake provides, so keep this aligned with the GPU CI setup.
+# The CUDA native build needs CMake 3.30 (older versions do not properly pass
+# cuda_standard_20), so keep this aligned with the GPU CI setup.
 RUN curl -LO "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.sh" && \
     chmod +x "cmake-${CMAKE_VERSION}-linux-x86_64.sh" && \
     "./cmake-${CMAKE_VERSION}-linux-x86_64.sh" --skip-license --prefix=/usr/local && \

@@ -17,18 +17,21 @@
 //! `t = 64` and the final-block flag set — a fresh single-block hash.)
 
 use blake2s_u32::state_with_extended_control::Blake2RoundFunctionEvaluator;
-use blake2s_u32::{
-    AlignedArray64, BLAKE2S_BLOCK_SIZE_BYTES, BLAKE2S_BLOCK_SIZE_U32_WORDS,
-    BLAKE2S_EXTENDED_STATE_WIDTH_IN_U32_WORDS, BLAKE2S_STATE_WIDTH_IN_U32_WORDS,
-};
+#[cfg(target_arch = "riscv32")]
+use blake2s_u32::BLAKE2S_EXTENDED_STATE_WIDTH_IN_U32_WORDS;
+use blake2s_u32::{AlignedArray64, BLAKE2S_BLOCK_SIZE_BYTES, BLAKE2S_STATE_WIDTH_IN_U32_WORDS};
 
-/// [`Blake2RoundFunctionEvaluator::new`] is sound only on RISC-V: it relies on
-/// zero-initialized memory via `assume_init`, which is UB on native hosts. This
-/// reproduces the same value by zeroing every (public) field explicitly, then
-/// calling `reset()` just as `new()` does.
+/// The RISC-V [`Blake2RoundFunctionEvaluator::new`] (the `blake2_with_compression`
+/// delegation backend) builds its value with `MaybeUninit::uninit().assume_init()`,
+/// relying on the simulated machine's zero-initialized memory; the host `new()`
+/// initializes every field. This reproduces the same value on both platforms
+/// without the uninit read: it zeroes every (public) field explicitly, then calls
+/// `reset()` just as `new()` does.
 fn zeroed_evaluator() -> Blake2RoundFunctionEvaluator {
     let mut evaluator = Blake2RoundFunctionEvaluator {
         state: [0u32; BLAKE2S_STATE_WIDTH_IN_U32_WORDS],
+        // blake2s_u32 only has the scratch space on RISC-V.
+        #[cfg(target_arch = "riscv32")]
         extended_state: [0u32; BLAKE2S_EXTENDED_STATE_WIDTH_IN_U32_WORDS],
         input_buffer: AlignedArray64::from_value(0u32),
         t: 0,
@@ -81,15 +84,18 @@ impl Blake2sPathHasher {
     /// `sibling_on_left`, or `blake2s256(h || sibling)` otherwise — one Merkle
     /// tree level, as a single fused delegated compression.
     pub fn fold(&mut self, sibling: &[u8; 32], sibling_on_left: bool) {
-        let buffer = self.evaluator.get_witness_buffer();
-        for (word, chunk) in buffer[..BLAKE2S_BLOCK_SIZE_U32_WORDS / 2]
-            .iter_mut()
-            .zip(sibling.chunks_exact(4))
-        {
+        // `is_right` = the *running* hash is the right child = sibling on the left.
+        let is_right = sibling_on_left;
+        // The sibling must go where `compress_node` expects it for this
+        // `is_right`: the host backend reads it from (and copies the running hash
+        // into the other half of) the block per the flag, while the RISC-V
+        // delegation always takes it from the first half and orders the block
+        // itself.
+        let buffer = self.evaluator.get_merkle_path_proof_buffer(is_right);
+        for (word, chunk) in buffer.iter_mut().zip(sibling.chunks_exact(4)) {
             *word = u32::from_le_bytes(chunk.try_into().expect("chunk is 4 bytes"));
         }
-        // `is_right` = the *running* hash is the right child = sibling on the left.
-        self.evaluator.compress_node::<false>(sibling_on_left);
+        self.evaluator.compress_node::<false>(is_right);
     }
 
     /// Returns the current running hash.

@@ -36,7 +36,7 @@ fn main() -> Result<()> {
     let proof_output = prove_result.receipt.output[0];
     println!(
         "Proof generated: cycles={}, output={}",
-        prove_result.cycles, proof_output
+        prove_result.program_cycles, proof_output
     );
 
     let verifier = program.dev_verifier().build()?;

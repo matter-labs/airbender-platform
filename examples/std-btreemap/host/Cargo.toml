@@ -3,8 +3,13 @@ name = "airbender-std-btreemap-host"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["gpu-prover"]
+# GPU proving needs CUDA; build with `--no-default-features` where it is unavailable (macOS).
+gpu-prover = ["airbender-host/gpu-prover"]
+
 [dependencies]
-airbender-host = { path = "../../../crates/airbender-host" }
+airbender-host = { path = "../../../crates/airbender-host", default-features = false }
 
 # This is required to avoid having to specify `RUST_MIN_STACK` for compilation.
 # The reason why this is needed is because these packages are highly optimized, but the optimizations
