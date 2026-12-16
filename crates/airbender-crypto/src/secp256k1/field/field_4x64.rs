@@ -409,7 +409,15 @@ impl FieldElement4x64 {
 
     #[inline(always)]
     pub(super) fn mul_int_in_place(&mut self, rhs: u32) {
-        self.0 = mul_small(&self.0, rhs);
+        self.0 = match rhs {
+            3 => add(&add(&self.0, &self.0), &self.0),
+            8 => {
+                let twice = add(&self.0, &self.0);
+                let four = add(&twice, &twice);
+                add(&four, &four)
+            }
+            _ => mul_small(&self.0, rhs),
+        };
     }
 
     #[inline(always)]
@@ -563,6 +571,11 @@ mod tests {
             let mut x = FieldElement4x64(a);
             x.invert_in_place();
             assert_eq!(residue(x), av.modpow(&(&p - 2u8), &p));
+            for n in [0, 1, 2, 3, 7, 8, 9, u32::MAX] {
+                let mut x = FieldElement4x64(a);
+                x.mul_int_in_place(n);
+                assert_eq!(residue(x), &av * n % &p);
+            }
             for b in cases {
                 let bv = integer(b) % &p;
                 let mut x = FieldElement4x64(a);
