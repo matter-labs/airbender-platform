@@ -138,6 +138,7 @@ impl FieldElement {
         FieldElementImpl::from_bytes(bytes).map(Self)
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn mul_in_place(&mut self, rhs: &Self) {
         self.0.mul_in_place(&rhs.0);
     }
@@ -147,18 +148,22 @@ impl FieldElement {
         self.0.mul_int_in_place(rhs);
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn square_in_place(&mut self) {
         self.0.square_in_place();
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn add_in_place(&mut self, rhs: &Self) {
         self.0.add_in_place(&rhs.0);
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn double_in_place(&mut self) {
         self.0.double_in_place();
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn sub_in_place(&mut self, rhs: &Self) {
         self.0.sub_in_place(&rhs.0);
     }
@@ -231,6 +236,7 @@ impl FieldElement {
 
         is_root.normalizes_to_zero()
     }
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn negate_in_place(&mut self, magnitude: u32) {
         self.0.negate_in_place(magnitude);
     }
@@ -243,6 +249,7 @@ impl FieldElement {
         self.0.is_odd()
     }
 
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     pub fn normalizes_to_zero(&self) -> bool {
         self.0.normalizes_to_zero()
     }
@@ -266,6 +273,7 @@ impl FieldElement {
 }
 
 impl MulAssign for FieldElement {
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     fn mul_assign(&mut self, rhs: Self) {
         self.mul_in_place(&rhs);
     }
@@ -285,18 +293,21 @@ impl MulAssign<u32> for FieldElement {
 }
 
 impl AddAssign for FieldElement {
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     fn add_assign(&mut self, rhs: Self) {
         self.add_in_place(&rhs);
     }
 }
 
 impl AddAssign<u32> for FieldElement {
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     fn add_assign(&mut self, rhs: u32) {
         self.add_int_in_place(rhs);
     }
 }
 
 impl SubAssign for FieldElement {
+    #[cfg_attr(target_arch = "riscv64", inline(always))]
     fn sub_assign(&mut self, rhs: Self) {
         self.sub_in_place(&rhs);
     }
