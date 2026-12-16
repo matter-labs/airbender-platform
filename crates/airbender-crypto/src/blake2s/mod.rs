@@ -1,12 +1,14 @@
 #[cfg(not(any(
     all(feature = "single_round_with_control", target_arch = "riscv32"),
-    all(feature = "proving", not(target_arch = "riscv64"))
+    all(feature = "proving", not(target_arch = "riscv64")),
+    all(feature = "rv64-blake2s", target_arch = "riscv64")
 )))]
 mod naive;
 
 #[cfg(not(any(
     all(feature = "single_round_with_control", target_arch = "riscv32"),
-    all(feature = "proving", not(target_arch = "riscv64"))
+    all(feature = "proving", not(target_arch = "riscv64")),
+    all(feature = "rv64-blake2s", target_arch = "riscv64")
 )))]
 pub use naive::Blake2s256;
 
@@ -27,6 +29,30 @@ mod path_hasher;
 
 #[cfg(feature = "single_round_with_control")]
 pub use path_hasher::Blake2sPathHasher;
+
+#[cfg(all(feature = "rv64-blake2s", target_arch = "riscv64"))]
+mod rv64;
+
+#[cfg(all(feature = "rv64-blake2s", target_arch = "riscv64"))]
+pub use rv64::Blake2s256;
+
+impl Blake2s256 {
+    /// Append the ordered children, finish the digest and reset the state.
+    #[inline]
+    pub fn hash_node(&mut self, left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
+        #[cfg(all(feature = "rv64-blake2s", target_arch = "riscv64"))]
+        {
+            self.digest_node(left, right)
+        }
+        #[cfg(not(all(feature = "rv64-blake2s", target_arch = "riscv64")))]
+        {
+            use crate::MiniDigest;
+            self.update(left);
+            self.update(right);
+            self.finalize_reset()
+        }
+    }
+}
 
 // Multiple tests to compare delegation blake with external implementation.
 // To run - please execute the run_tests inside the main workload method.

@@ -67,6 +67,7 @@ rand_chacha = { workspace = true }
 [features]
 # forward = ["blake2"]
 forward = []
+rv64-blake2s = []
 proving = ["single_round_with_control", "bigint_ops", "secp256k1-static-context", "keccak_special5"]
 default = ["forward", "secp256k1-static-context"]
 # bigint_ops = ["zeroize", "num-bigint", "num-traits", "num-integer"]
