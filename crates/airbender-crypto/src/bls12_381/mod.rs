@@ -38,3 +38,53 @@ pub fn verify_kzg_proof(
     );
     gt_el.0 == <curves::Bls12_381 as Pairing>::TargetField::ONE
 }
+#[cfg(target_arch = "riscv64")]
+#[inline(always)]
+pub fn verify_blob_residue(
+    commitment: G1Affine,
+    proof: G1Affine,
+    z: <Fr as PrimeField>::BigInt,
+    y: <Fr as PrimeField>::BigInt,
+    c: Fq12,
+) -> bool {
+    // Move -z to G1 so both G2 line sequences are fixed by the SRS.
+    use crate::ark_ec::CurveGroup;
+    let a = joint_opening(y.0, z.0, proof) - commitment;
+    curves::Bls12_381::check_residue(a.into_affine(), proof, &PREPARED_TAU, c)
+}
+
+#[cfg(target_arch = "riscv64")]
+include!("tau.rs");
+
+#[cfg(target_arch = "riscv64")]
+fn joint_opening(y: [u64; 4], z: [u64; 4], proof: G1Affine) -> G1Projective {
+    use ark_ff::{AdditiveGroup, Zero};
+    // HIGH = [2^128]G, BOTH = HIGH + G. The challenge is the low 128 bits of the hash.
+    const HIGH: G1Affine = G1Affine::new_unchecked(ark_ff::MontFp!("268943416020825159495388671559352776122902010402914019857025941310685990034083900575525806952217447718432404605311"),ark_ff::MontFp!("3389737193571441006516353042275412973923667762597466252971095411221998250448868026396988429392098450239662070058862"));
+    const BOTH: G1Affine = G1Affine::new_unchecked(ark_ff::MontFp!("3073781972169757221129598453875720608716775063000266550503338513662432727495738902864456265823069827074056314600147"),ark_ff::MontFp!("670036241821658608814469513508906394034587503731013486210454945099575214417927641424880380467201724555845171756476"));
+
+    assert_eq!(z[2] | z[3], 0);
+    let g = G1Affine::generator();
+    let neg = -proof;
+    let table = [
+        G1Projective::zero(),
+        g.into_group(),
+        HIGH.into_group(),
+        BOTH.into_group(),
+        neg.into_group(),
+        neg + g,
+        neg + HIGH,
+        neg + BOTH,
+    ];
+    let mut acc = G1Projective::zero();
+    for i in (0..128).rev() {
+        let j = i / 64;
+        let bit = |v: u64| (v >> (i % 64)) as usize & 1;
+        let digit = bit(y[j]) | bit(y[j + 2]) << 1 | bit(z[j]) << 2;
+        acc.double_in_place();
+        if digit != 0 {
+            acc += &table[digit];
+        }
+    }
+    acc
+}
