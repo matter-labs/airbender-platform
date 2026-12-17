@@ -5,6 +5,8 @@ pub type Fq = Fp384<MontBackend<FqConfig, 6>>;
 
 pub struct FqConfig;
 
+const PARAMS: crate::lazy_fp::Params<6> = crate::lazy_fp::Params::new(ArkConfig::MODULUS.0);
+
 impl MontConfig<6> for FqConfig {
     const MODULUS: BigInt<6> = ArkConfig::MODULUS;
     const GENERATOR: Fq = Fq::new_unchecked(ArkConfig::GENERATOR.0);
@@ -16,11 +18,30 @@ impl MontConfig<6> for FqConfig {
         None => None,
     };
 
+    fn add_assign(a: &mut Fq, b: &Fq) {
+        a.0 .0 = crate::lazy_fp::add_mod(&a.0 .0, &b.0 .0, &PARAMS);
+    }
+
+    fn sub_assign(a: &mut Fq, b: &Fq) {
+        a.0 .0 = crate::lazy_fp::sub_mod(&a.0 .0, &b.0 .0, &PARAMS);
+    }
+
+    fn double_in_place(a: &mut Fq) {
+        a.0 .0 = crate::lazy_fp::add_mod(&a.0 .0, &a.0 .0, &PARAMS);
+    }
+
+    fn neg_in_place(a: &mut Fq) {
+        a.0 .0 = crate::lazy_fp::neg_mod(&a.0 .0, &PARAMS);
+    }
+
+    #[inline(never)]
+    fn square_in_place(a: &mut Fq) {
+        a.0 .0 = crate::lazy_fp::square6(&a.0 .0, &PARAMS);
+    }
+
     #[inline(never)]
     fn mul_assign(a: &mut Fq, b: &Fq) {
-        const PARAMS: crate::lazy_fp::Params<6> = crate::lazy_fp::Params::new(ArkConfig::MODULUS.0);
-        // Keep the canonical six-limb Montgomery representation used by the advice.
-        a.0 .0 = crate::lazy_fp::mul(&a.0 .0, &b.0 .0, &PARAMS);
+        crate::lazy_fp::mul_assign6(&mut a.0 .0, &b.0 .0, &PARAMS);
     }
 }
 

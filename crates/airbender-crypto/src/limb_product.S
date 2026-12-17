@@ -1128,4 +1128,191 @@ bp_limb_montgomery6:
     addi sp, sp, 80
     ret
 .size bp_limb_montgomery6, .-bp_limb_montgomery6
+
+.section .text.bp_limb_square6,"ax"
+.global bp_limb_square6
+.hidden bp_limb_square6
+.type bp_limb_square6,@function
+bp_limb_square6:
+    ld a2, 0(a1)
+    ld a3, 8(a1)
+    ld a4, 16(a1)
+    ld a5, 24(a1)
+    ld a6, 32(a1)
+    ld a7, 40(a1)
+    .insn r 0x2b, 2, 0, a1, a7, a7
+    li t0, 0
+    li t1, 0
+    li t2, 0
+    // Column 0
+    mul t3, a2, a2
+    mulhu t4, a2, a2
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    sd t0, 0(a0)
+    li t0, 0
+    // Column 1
+    mul t3, a2, a3
+    mulhu t4, a2, a3
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, t5
+    sd t1, 8(a0)
+    li t1, 0
+    // Column 2
+    mul t3, a2, a4
+    mulhu t4, a2, a4
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, t5
+    mul t3, a3, a3
+    mulhu t4, a3, a3
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    sd t2, 16(a0)
+    li t2, 0
+    // Column 3
+    mul t3, a2, a5
+    mulhu t4, a2, a5
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, t5
+    mul t3, a3, a4
+    mulhu t4, a3, a4
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, t5
+    sd t0, 24(a0)
+    li t0, 0
+    // Column 4
+    mul t3, a2, a6
+    mulhu t4, a2, a6
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, t5
+    mul t3, a3, a5
+    mulhu t4, a3, a5
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, t5
+    mul t3, a4, a4
+    mulhu t4, a4, a4
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, zero
+    sd t1, 32(a0)
+    li t1, 0
+    // Column 5
+    mul t3, a2, a1
+    mulhu t4, a2, a1
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    mul t3, a3, a6
+    mulhu t4, a3, a6
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, t5
+    mul t3, a4, a5
+    mulhu t4, a4, a5
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, t5
+    sd t2, 40(a0)
+    li t2, 0
+    // Column 6
+    mul t3, a3, a1
+    mulhu t4, a3, a1
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    mul t3, a4, a6
+    mulhu t4, a4, a6
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, t5
+    mul t3, a5, a5
+    mulhu t4, a5, a5
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    sd t0, 48(a0)
+    li t0, 0
+    // Column 7
+    mul t3, a4, a1
+    mulhu t4, a4, a1
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, zero
+    mul t3, a5, a6
+    mulhu t4, a5, a6
+    .insn r 0x2b, 2, 0, t3, t3, t3
+    .insn r 0x2b, 2, 1, t4, t4, t4
+    .insn r 0x2b, 2, 1, t5, zero, zero
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, t5
+    sd t1, 56(a0)
+    li t1, 0
+    // Column 8
+    mul t3, a5, a1
+    mulhu t4, a5, a1
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    mul t3, a6, a6
+    mulhu t4, a6, a6
+    .insn r 0x2b, 2, 0, t2, t2, t3
+    .insn r 0x2b, 2, 1, t0, t0, t4
+    .insn r 0x2b, 2, 1, t1, t1, zero
+    sd t2, 64(a0)
+    li t2, 0
+    // Column 9
+    mul t3, a6, a1
+    mulhu t4, a6, a1
+    .insn r 0x2b, 2, 0, t0, t0, t3
+    .insn r 0x2b, 2, 1, t1, t1, t4
+    .insn r 0x2b, 2, 1, t2, t2, zero
+    sd t0, 72(a0)
+    li t0, 0
+    // Column 10
+    mul t3, a7, a7
+    mulhu t4, a7, a7
+    .insn r 0x2b, 2, 0, t1, t1, t3
+    .insn r 0x2b, 2, 1, t2, t2, t4
+    .insn r 0x2b, 2, 1, t0, t0, zero
+    sd t1, 80(a0)
+    li t1, 0
+    sd t2, 88(a0)
+    ret
+.size bp_limb_square6, .-bp_limb_square6
 .option pop

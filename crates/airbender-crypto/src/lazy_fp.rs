@@ -508,6 +508,42 @@ pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>
     Wide::product_into(&mut MaybeUninit::uninit(), a, b).reduce_in_place(params)
 }
 
+/// Canonical six-limb Montgomery product of canonical inputs.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+pub(crate) fn mul_assign6(a: &mut [u64; 6], b: &[u64; 6], params: &Params<6>) {
+    let dst = a.as_mut_ptr();
+    // SAFETY: all pointers span six limbs. The assembly reads the first
+    // operand completely before writing the aliased destination.
+    unsafe {
+        crate::limb_carry::bp_limb_montgomery6(
+            dst,
+            dst.cast_const(),
+            b.as_ptr(),
+            params.p.as_ptr(),
+            params.inv,
+        );
+    }
+    let (reduced, borrow) = crate::limb_carry::sub(*a, &params.p);
+    if !borrow {
+        *a = reduced;
+    }
+}
+
+/// Canonical Montgomery square of an operand below p.
+#[cfg(binbender_carry_ops)]
+#[inline(always)]
+pub(crate) fn square6(a: &[u64; 6], params: &Params<6>) -> [u64; 6] {
+    let mut wide = MaybeUninit::<Wide<6>>::uninit();
+    let mut wide = unsafe {
+        // SAFETY: the routine reads six limbs and writes both six-limb
+        // arrays of Wide. Params ensures that a < p < 2^383.
+        crate::limb_carry::bp_limb_square6(wide.as_mut_ptr().cast(), a.as_ptr());
+        wide.assume_init()
+    };
+    wide.reduce_in_place(params)
+}
+
 /// Whether `a` is below `p`
 #[cfg(any(feature = "hinted_operations", test))]
 #[inline(always)]

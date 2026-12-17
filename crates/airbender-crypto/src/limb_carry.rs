@@ -475,6 +475,8 @@ unsafe extern "C" {
         p: *const u64,
         inv: u64,
     );
+    /// Twelve-limb square of a six-limb operand below 2^383.
+    pub(crate) fn bp_limb_square6(dst: *mut u64, a: *const u64);
     pub(crate) fn bp_limb_reduce4(wide: *mut u64, p: *const u64, inv: u64);
     pub(crate) fn bp_limb_reduce6(wide: *mut u64, p: *const u64, inv: u64);
 }
