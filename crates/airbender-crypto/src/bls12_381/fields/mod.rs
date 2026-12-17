@@ -8,7 +8,13 @@ pub mod fq;
 #[cfg(bigint_delegation)]
 pub use self::fq::Fq;
 
-#[cfg(not(bigint_delegation))]
+#[cfg(all(not(bigint_delegation), any(binbender_carry_ops, all(test, fp_lazy_reduction))))]
+mod fq64;
+
+#[cfg(binbender_carry_ops)]
+pub use fq64::Fq;
+
+#[cfg(not(any(bigint_delegation, binbender_carry_ops)))]
 pub use ark_bls12_381::Fq;
 
 #[cfg(not(bigint_delegation))]
