@@ -1,6 +1,6 @@
 //! Aligned word and boundary-byte accesses for the RV64 secp256k1 field.
 
-/// Reverses the bytes of one word. On the RV64 guest of Binbender this is a scoped Zbkb `rev8`.
+/// Reverses the bytes of one word. On the RV64 guest of Earthbender this is a scoped Zbkb `rev8`.
 #[inline(always)]
 pub fn bswap64(value: u64) -> u64 {
     #[cfg(target_arch = "riscv64")]

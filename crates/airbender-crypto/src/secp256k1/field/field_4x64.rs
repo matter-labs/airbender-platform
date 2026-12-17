@@ -545,7 +545,7 @@ impl FieldElement4x64 {
     }
 
     /// `self^(p - 2)`, the inverse (zero for zero) by multiplications only: what the RV64
-    /// Binbender guest runs, as the Euclidean algorithm of `field_inverse` divides words
+    /// Earthbender guest runs, as the Euclidean algorithm of `field_inverse` divides words
     pub(super) fn invert_in_place(&mut self) {
         let x1 = *self;
 
