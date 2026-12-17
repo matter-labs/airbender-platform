@@ -180,7 +180,12 @@ pub fn verify(
     if reader.0.next().is_some() {
         return Err("trailing recovery witness");
     }
-    Ok(q.to_encoded_point(false))
+    // point() checked the affine equation, so Q is finite and cannot be (0, 0).
+    Ok(EncodedPoint::from_affine_coordinates(
+        &q.x.to_bytes(),
+        &q.y.to_bytes(),
+        false,
+    ))
 }
 
 #[cfg(all(test, not(target_arch = "riscv64")))]
@@ -206,6 +211,9 @@ mod tests {
             };
             bad(0, 1, "wrong recovery parity");
             bad(4, 1, "recovery point off curve");
+            let mut identity = words.clone();
+            identity[4..12].fill(0);
+            assert_eq!(result(&identity), Err("recovery point off curve"));
             bad(16, 1, "invalid recovery coefficients");
             bad(17, 1 << 16, "recovery coefficient out of range");
             bad(24, 1, "invalid recovery slope");
