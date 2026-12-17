@@ -40,35 +40,35 @@ compile_error!(
      off `riscv32`, `bigint_delegation` builds for targets with an operating system only"
 );
 
-// The features of the RV64 machine of Binbender: for `riscv64` only (`build.rs` sets their cfgs
+// The features of the RV64 machine of Earthbender: for `riscv64` only (`build.rs` sets their cfgs
 // for that target alone, so the checks are on the features), and for a build that takes no
 // delegation of the Airbender machine.
-#[cfg(all(feature = "binbender_guest", not(target_arch = "riscv64")))]
+#[cfg(all(feature = "earthbender_guest", not(target_arch = "riscv64")))]
 compile_error!(
-    "the `binbender_guest` feature selects the paths of a guest of the RV64 machine of \
-     Binbender: it builds for `riscv64` only"
+    "the `earthbender_guest` feature selects the paths of a guest of the RV64 machine of \
+     Earthbender: it builds for `riscv64` only"
 );
-#[cfg(all(feature = "binbender_carry_ops", not(target_arch = "riscv64")))]
+#[cfg(all(feature = "earthbender_carry_ops", not(target_arch = "riscv64")))]
 compile_error!(
-    "the `binbender_carry_ops` feature selects the carry-flag instructions of the RV64 machine \
-     of Binbender, which are not emulated: it builds for `riscv64` only"
+    "the `earthbender_carry_ops` feature selects the carry-flag instructions of the RV64 machine \
+     of Earthbender, which are not emulated: it builds for `riscv64` only"
 );
 #[cfg(all(feature = "randomized_field_arithmetic", not(fp_lazy_reduction)))]
 compile_error!(
     "`randomized_field_arithmetic` is for 64-bit targets without `bigint_delegation`: the checks are on the Montgomery limbs of arkworks' fields"
 );
 
-#[cfg(all(feature = "binbender_keccak_delegation", not(target_arch = "riscv64")))]
+#[cfg(all(feature = "earthbender_keccak_delegation", not(target_arch = "riscv64")))]
 compile_error!(
-    "the `binbender_keccak_delegation` feature selects the Keccak-256 of the RV64 machine of \
-     Binbender, which is not emulated: it builds for `riscv64` only"
+    "the `earthbender_keccak_delegation` feature selects the Keccak-256 of the RV64 machine of \
+     Earthbender, which is not emulated: it builds for `riscv64` only"
 );
 #[cfg(all(
-    feature = "binbender_guest",
+    feature = "earthbender_guest",
     any(bigint_delegation, keccak_delegation, blake_delegation)
 ))]
 compile_error!(
-    "`binbender_guest` and `binbender_keccak_delegation` select the RV64 machine of Binbender, \
+    "`earthbender_guest` and `earthbender_keccak_delegation` select the RV64 machine of Earthbender, \
      which has none of the delegations of the Airbender machine: do not combine them with \
      `bigint_delegation`, `keccak_delegation`, `blake_delegation` or `proving`"
 );
@@ -121,7 +121,7 @@ pub mod blake2s;
 // Used by the precompiles and ModExp on RV32 only
 #[cfg(any(target_arch = "riscv32", test))]
 mod byte_order;
-// The same for the 64-bit words of an RV64 guest, with the byte reversal of the Binbender machine
+// The same for the 64-bit words of an RV64 guest, with the byte reversal of the Earthbender machine
 pub mod byte_order64;
 pub mod bytes32;
 #[cfg(test)]

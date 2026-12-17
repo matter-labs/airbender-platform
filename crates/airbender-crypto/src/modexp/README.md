@@ -39,7 +39,7 @@ Two independent choices:
 - `cfg(bigint_delegation)` (the feature, on every target: see `build.rs`) selects the arithmetic
   under the hinted path, and nothing else. With it (RV32, and the hosts that emulate its
   delegation) values are 256-bit digits and every operation is a sequence of delegation calls
-  (`u256/delegated.rs`, `advice/arith/delegated.rs`). Without it (the RV64 Binbender guest and the hosts)
+  (`u256/delegated.rs`, `advice/arith/delegated.rs`). Without it (the RV64 Earthbender guest and the hosts)
   values are `u64` limbs and the operations are carry chains (`u256/naive.rs`,
   `advice/arith/limbs.rs`): schoolbook rows, Karatsuba from 24 limbs, squares with each cross
   product once.

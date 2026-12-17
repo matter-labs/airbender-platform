@@ -3,7 +3,7 @@
 //!
 //! - `delegated` (with it: RV32, and the hosts that emulate its delegation): a digit is 256 bits,
 //!   aligned for the bigint delegation, and every operation is a sequence of delegation calls;
-//! - `limbs` (without it: the RV64 Binbender guest and the hosts): a digit is one `u64` limb, and
+//! - `limbs` (without it: the RV64 Earthbender guest and the hosts): a digit is one `u64` limb, and
 //!   the operations are carry chains over limb slices.
 //!
 //! Both export the same items, and the path above (`bigint`) is written on them alone, in digits

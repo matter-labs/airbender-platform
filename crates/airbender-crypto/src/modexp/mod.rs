@@ -9,7 +9,7 @@
 //! (`hinted_operations`), on every target; without them [`modexp`] panics when given an oracle, as
 //! the precompiles do. The arithmetic under the hinted path is selected by `cfg(bigint_delegation)`
 //! alone: the bigint delegation with it (RV32, and the hosts that emulate it), plain `u64` limbs
-//! without it (the RV64 Binbender guest and the hosts). The queries and their answers are the same
+//! without it (the RV64 Earthbender guest and the hosts). The queries and their answers are the same
 //! on either, so one hint tape serves both.
 
 #[cfg(any(feature = "hinted_operations", test))]

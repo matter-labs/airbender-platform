@@ -1,7 +1,7 @@
-//! Keccak-256 of the RV64 Binbender guest (`binbender_keccak_delegation`, `riscv64` only): a sponge
+//! Keccak-256 of the RV64 Earthbender guest (`earthbender_keccak_delegation`, `riscv64` only): a sponge
 //! around a Keccak-f[1600] written in assembly.
 //!
-//! The RV64 permutation (`keccak_f1600_rv64.S`) uses binbender's XRI, RAX1, BCAX and EOR3 and
+//! The RV64 permutation (`keccak_f1600_rv64.S`) uses earthbender's XRI, RAX1, BCAX and EOR3 and
 //! keeps the 25 lanes in registers for all 24 rounds. The sponge absorbs aligned words directly.
 //! The assembly entries translate its complemented lanes to the plain representation of the
 //! 24-round core.
@@ -85,7 +85,7 @@ pub trait KeccakF1600 {
     unsafe fn squeeze_short(lanes: *const [u64; SHORT_LANES], digest: *mut [u64; 4]);
 }
 
-#[cfg(all(binbender_keccak_delegation, not(feature = "keccak_call")))]
+#[cfg(all(earthbender_keccak_delegation, not(feature = "keccak_call")))]
 mod assembly {
     use super::{KeccakF1600, LANES, SHORT_LANES};
 
@@ -160,14 +160,14 @@ mod assembly {
     }
 }
 
-#[cfg(all(binbender_keccak_delegation, not(feature = "keccak_call")))]
+#[cfg(all(earthbender_keccak_delegation, not(feature = "keccak_call")))]
 pub use self::assembly::Assembly;
 
-/// The permutation as binbender's `call.keccak` (github.com/matter-labs/binbender,
+/// The permutation as earthbender's `call.keccak` (github.com/matter-labs/earthbender,
 /// crates/machine/src/isa.rs, `Opcode::Call(Table::Keccak)`): custom-2 (0x5b), funct3 0,
 /// rd = x0, imm = 0. It permutes in place the 25 plain lanes at `rs1`, lane `x + 5 y` the
 /// little-endian doubleword at `rs1 + 8 (x + 5 y)`.
-#[cfg(all(binbender_keccak_delegation, feature = "keccak_call"))]
+#[cfg(all(earthbender_keccak_delegation, feature = "keccak_call"))]
 mod call {
     use super::{KeccakF1600, LANES, RATE_WORDS, SHORT_LANES};
 
@@ -253,23 +253,23 @@ mod call {
     }
 }
 
-#[cfg(all(binbender_keccak_delegation, feature = "keccak_call"))]
+#[cfg(all(earthbender_keccak_delegation, feature = "keccak_call"))]
 pub use self::call::Assembly;
 
-/// Keccak-256 with the permutation of `keccak_f1600_rv64.S`: the hash of a Binbender guest
-#[cfg(all(binbender_keccak_delegation, not(keccak_delegation)))]
+/// Keccak-256 with the permutation of `keccak_f1600_rv64.S`: the hash of a Earthbender guest
+#[cfg(all(earthbender_keccak_delegation, not(keccak_delegation)))]
 pub type Keccak256 = Keccak256Core<Assembly>;
 
 /// Keccak-f[1600] of the assembly over the lanes as stored: those of [`COMPLEMENTED_LANES`]
 /// complemented on entry and on return.
-#[cfg(binbender_keccak_delegation)]
+#[cfg(earthbender_keccak_delegation)]
 #[inline(always)]
 pub fn keccak_f1600_complemented(state: &mut [u64; LANES]) {
     Assembly::permute(state)
 }
 
 /// Keccak-f[1600] of the assembly over a plain state.
-#[cfg(binbender_keccak_delegation)]
+#[cfg(earthbender_keccak_delegation)]
 pub fn keccak_f1600(state: &mut [u64; LANES]) {
     for (lane, word) in state.iter_mut().enumerate() {
         *word ^= complement_of(lane);

@@ -115,25 +115,25 @@ keccak_delegation = []
 # The blake2s delegation (a round function with control, in Airbender's `blake2s_u32`) under
 # Blake2s-256 and the Merkle path hasher. `riscv32` only: a compile error on other targets.
 blake_delegation = ["blake2s_u32/blake2_with_compression"]
-# The RV64 machine of Binbender. Its features build for `riscv64` only, and never together with
+# The RV64 machine of Earthbender. Its features build for `riscv64` only, and never together with
 # a delegation of the Airbender machine: a compile error otherwise (see `lib.rs`). Without them
 # `riscv64` is a 64-bit target like any other.
 #
 # The build is a guest of that machine (RV64I that multiplies with `MUL` and `MULHU` only, one
 # thread, no interrupts) and takes the paths written for it where they differ from those of a
 # 64-bit host.
-binbender_guest = []
-# Keccak-256 of the RV64 Binbender guest (`sha3::rv64`): the sponge around a Keccak-f[1600] in RV64
+earthbender_guest = []
+# Keccak-256 of the RV64 Earthbender guest (`sha3::rv64`): the sponge around a Keccak-f[1600] in RV64
 # assembly today, and the place of the keccak delegation of that machine once it has one.
-binbender_keccak_delegation = ["binbender_guest"]
-# The permutation under that sponge through Binbender's `call.keccak` (custom-2, the Keccak table
+earthbender_keccak_delegation = ["earthbender_guest"]
+# The permutation under that sponge through Earthbender's `call.keccak` (custom-2, the Keccak table
 # call) in place of the RV64 assembly.
-keccak_call = ["binbender_keccak_delegation"]
+keccak_call = ["earthbender_keccak_delegation"]
 # The carry-flag instructions of that machine (`ADDS`, `ADDC`, `SUBS`, `SUBC`, custom-1) under
 # the limb arithmetic of the 64-bit fields (`limb_carry`): the sums and differences of `lazy_fp`
 # and of the base fields, the limb products and Montgomery reductions in assembly, and the
 # secp256k1 field. Without it that arithmetic is portable Rust.
-binbender_carry_ops = ["binbender_guest"]
+earthbender_carry_ops = ["earthbender_guest"]
 blake2s_tests = []
 secp256k1-static-context = []
 # Experimental: evmone-like structure of the ecrecover's multi-scalar multiplication (fixed windows for G,
@@ -148,5 +148,5 @@ testing = []
 # in the querier's process
 randomized_field_arithmetic = ["hinted_operations"]
 # The transcript of those checks hashed with Keccak-256 on any target: for a native run that
-# records the advice of an RV64 Binbender guest, which hashes with its accelerated Keccak
+# records the advice of an RV64 Earthbender guest, which hashes with its accelerated Keccak
 randomized_field_arithmetic_keccak = ["randomized_field_arithmetic"]

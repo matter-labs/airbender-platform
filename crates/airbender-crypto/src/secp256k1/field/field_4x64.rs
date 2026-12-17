@@ -1,5 +1,5 @@
 //! The base field in four saturated 64-bit limbs, for 64-bit targets without the bigint
-//! delegation (hosts, and the RV64 Binbender guest, whose machine multiplies with `MUL` and `MULHU`
+//! delegation (hosts, and the RV64 Earthbender guest, whose machine multiplies with `MUL` and `MULHU`
 //! only: everything here is unsigned).
 //!
 //! `p = 2^256 - C` with `C = 2^32 + 977`. An element is any representative of its residue below
@@ -96,33 +96,33 @@ macro_rules! hit {
 }
 
 /// `a * b + c + d`, which fits: `(2^64 - 1)^2 + 2 (2^64 - 1) = 2^128 - 1`
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 use crate::limb_carry::mac;
 
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let wide = a as u128 * b as u128 + c as u128 + d as u128;
     (wide as u64, (wide >> 64) as u64)
 }
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 use crate::limb_carry::{mac_one, product};
 
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn mac_one(a: u64, b: u64, c: u64) -> (u64, u64) {
     mac(a, b, c, 0)
 }
 
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn product(a: u64, b: u64) -> (u64, u64) {
     mac(a, b, 0, 0)
 }
 
 /// `a + b + carry`
-#[cfg_attr(binbender_carry_ops, allow(dead_code))]
+#[cfg_attr(earthbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
     let (sum, first) = a.overflowing_add(b);
@@ -131,7 +131,7 @@ fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
 }
 
 /// `a - b - borrow`
-#[cfg_attr(binbender_carry_ops, allow(dead_code))]
+#[cfg_attr(earthbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
     let (difference, first) = a.overflowing_sub(b);
@@ -215,7 +215,7 @@ fn borrow_up(r0: u64, r1: u64, r2: u64, r3: u64) -> [u64; 4] {
 ///
 /// The sum is `top * 2^256 + r` with `top <= C`, and `top * 2^256` is `top * C`, below
 /// `2^67`: it goes into the lowest limb, and what it carries (0, 1 or 2) is the carry.
-#[cfg_attr(binbender_carry_ops, allow(dead_code))]
+#[cfg_attr(earthbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn fold_wide(low: [u64; 4], high: [u64; 4]) -> ([u64; 4], u64) {
     let (r0, carry) = mac_one(high[0], C, low[0]);
@@ -244,16 +244,16 @@ fn settle([r0, r1, r2, r3]: [u64; 4], carry: u64) -> [u64; 4] {
 }
 
 /// The product and the square on the carry-flag instructions, up to the last carry of the fold
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[path = "field_4x64_carry.rs"]
 mod carry;
 
 /// `a * b` folded below `2^256`
 #[inline(always)]
 fn mul_reduced(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     let (r, carry) = carry::mul_folded(a, b);
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let (r, carry) = {
         let (low, high) = mul_wide(a, b);
         fold_wide(low, high)
@@ -264,9 +264,9 @@ fn mul_reduced(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 /// `a * a` folded below `2^256`
 #[inline(always)]
 fn square_reduced(a: &[u64; 4]) -> [u64; 4] {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     let (r, carry) = carry::square_folded(a);
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let (r, carry) = {
         let (low, high) = square_wide(a);
         fold_wide(low, high)
@@ -275,7 +275,7 @@ fn square_reduced(a: &[u64; 4]) -> [u64; 4] {
 }
 
 /// The 512-bit product, low half and high half
-#[cfg_attr(binbender_carry_ops, allow(dead_code))]
+#[cfg_attr(earthbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn mul_wide(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
     let (t0, carry) = product(a[0], b[0]);
@@ -302,7 +302,7 @@ fn mul_wide(a: &[u64; 4], b: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
 }
 
 /// The 512-bit square: the six cross products once, doubled, then the four squares
-#[cfg_attr(binbender_carry_ops, allow(dead_code))]
+#[cfg_attr(earthbender_carry_ops, allow(dead_code))]
 #[inline(always)]
 fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
     let (t1, carry) = product(a[0], a[1]);
@@ -342,9 +342,9 @@ fn square_wide(a: &[u64; 4]) -> ([u64; 4], [u64; 4]) {
 #[inline(always)]
 fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Add);
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     let ([r0, r1, r2, r3], mask) = crate::limb_carry::add_mask(*a, b);
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let ([r0, r1, r2, r3], carry) = {
         let (r0, carry) = a[0].overflowing_add(b[0]);
         let (r1, carry) = adc(a[1], b[1], carry);
@@ -352,7 +352,7 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
         let (r3, carry) = adc(a[3], b[3], carry);
         ([r0, r1, r2, r3], carry)
     };
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let mask = (carry as u64).wrapping_neg();
     #[cfg(test)]
     if mask != 0 {
@@ -374,9 +374,9 @@ fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
 #[inline(always)]
 fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     hit!(Sub);
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     let ([r0, r1, r2, r3], mask) = crate::limb_carry::sub_mask(*a, b);
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let ([r0, r1, r2, r3], borrow) = {
         let (r0, borrow) = a[0].overflowing_sub(b[0]);
         let (r1, borrow) = sbb(a[1], b[1], borrow);
@@ -384,7 +384,7 @@ fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
         let (r3, borrow) = sbb(a[3], b[3], borrow);
         ([r0, r1, r2, r3], borrow)
     };
-    #[cfg(not(binbender_carry_ops))]
+    #[cfg(not(earthbender_carry_ops))]
     let mask = (borrow as u64).wrapping_neg();
     #[cfg(test)]
     if mask != 0 {
@@ -746,8 +746,8 @@ impl FieldElement4x64 {
     }
 
     /// `self^(p - 2)`, the inverse (zero for zero) by multiplications only: what the RV64
-    /// Binbender guest runs, as the Euclidean algorithm of `field_inverse` divides words
-    #[cfg_attr(not(any(binbender_guest, test)), allow(dead_code))]
+    /// Earthbender guest runs, as the Euclidean algorithm of `field_inverse` divides words
+    #[cfg_attr(not(any(earthbender_guest, test)), allow(dead_code))]
     pub(super) fn invert_by_exponentiation_in_place(&mut self) {
         let x1 = *self;
 
@@ -803,10 +803,10 @@ impl FieldElement4x64 {
     /// The inverse, zero for zero
     #[inline(always)]
     pub(super) fn invert_in_place(&mut self) {
-        #[cfg(binbender_guest)]
+        #[cfg(earthbender_guest)]
         self.invert_by_exponentiation_in_place();
 
-        #[cfg(not(binbender_guest))]
+        #[cfg(not(earthbender_guest))]
         {
             self.0 = crate::field_inverse::inverse_words::<256, 4>(
                 canonical(&self.0),
@@ -2147,7 +2147,7 @@ mod tests {
     }
 
     /// The frequencies of the branches inside recoveries: the hinted recovery of the 64
-    /// signatures of the cycle bench (`binbender/tools/ecrecover-cycles`), replayed from the
+    /// signatures of the cycle bench (`earthbender/tools/ecrecover-cycles`), replayed from the
     /// recorded hints so that only the querier's arithmetic is counted, as the guest runs it
     #[cfg(all(secp256k1_field_4x64, feature = "secp256k1-static-context"))]
     #[test]

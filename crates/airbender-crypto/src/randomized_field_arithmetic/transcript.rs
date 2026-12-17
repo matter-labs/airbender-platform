@@ -1,7 +1,7 @@
 //! The transcript of a checked loop: what the two challenges are drawn from.
 //!
-//! The hash is Keccak-256 where the build has the Keccak of the RV64 Binbender guest
-//! (`binbender_keccak_delegation`: the permutation by that machine's instructions, or by its
+//! The hash is Keccak-256 where the build has the Keccak of the RV64 Earthbender guest
+//! (`earthbender_keccak_delegation`: the permutation by that machine's instructions, or by its
 //! table call with `keccak_call`), and Blake2s-256 of the build otherwise (software, or the
 //! delegation of the RV32 guest).
 //!
@@ -12,12 +12,12 @@
 use crate::MiniDigest;
 
 #[cfg(any(
-    binbender_keccak_delegation,
+    earthbender_keccak_delegation,
     feature = "randomized_field_arithmetic_keccak"
 ))]
 type Hasher = crate::sha3::Keccak256;
 #[cfg(not(any(
-    binbender_keccak_delegation,
+    earthbender_keccak_delegation,
     feature = "randomized_field_arithmetic_keccak"
 )))]
 type Hasher = crate::blake2s::Blake2s256;

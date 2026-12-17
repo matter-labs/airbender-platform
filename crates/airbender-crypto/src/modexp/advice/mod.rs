@@ -5,7 +5,7 @@
 //! depend on the arithmetic under it, which is selected by `cfg(bigint_delegation)` alone: the
 //! 256-bit values of the single-digit path in `modexp::u256`, the digits of the multi-digit path in
 //! `arith`. With the delegation both are sequences of delegation calls; without it (the RV64
-//! Binbender guest, and hosts built without `bigint_delegation`) both are carry chains on `u64`
+//! Earthbender guest, and hosts built without `bigint_delegation`) both are carry chains on `u64`
 //! limbs. The queries, and so the hint tape, are the same on either.
 
 use bigint::ModexpAdvisor;

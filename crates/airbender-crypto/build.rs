@@ -7,7 +7,7 @@
 //! how a host runs and tests the code of the RV32 guest. No target is taken for a guest by its
 //! architecture: `riscv64` is a 64-bit target like any other, with the software arithmetic of
 //! one unless a feature selects a delegation, which is emulated there too, or selects the RV64
-//! machine of Binbender (below).
+//! machine of Earthbender (below).
 //!
 //! - `cfg(bigint_delegation)`: the `bigint_delegation` feature. The bigint delegation does the
 //!   field arithmetic, and the fields, scalars and big integers have its representations.
@@ -22,14 +22,14 @@
 //!   round function, which Airbender's `blake2s_u32` implements. It is not emulated here: the
 //!   feature is a compile error off `riscv32` (see `lib.rs`).
 //!
-//! The RV64 machine of Binbender has its own features, which are not emulated anywhere:
+//! The RV64 machine of Earthbender has its own features, which are not emulated anywhere:
 //!
-//! - `cfg(binbender_guest)`: the `binbender_guest` feature on `riscv64`. The build is a guest
+//! - `cfg(earthbender_guest)`: the `earthbender_guest` feature on `riscv64`. The build is a guest
 //!   of that machine and takes the paths written for it.
-//! - `cfg(binbender_keccak_delegation)`: the `binbender_keccak_delegation` feature on
-//!   `riscv64`. Keccak-256 is the sponge of the RV64 Binbender guest (`sha3::rv64`).
+//! - `cfg(earthbender_keccak_delegation)`: the `earthbender_keccak_delegation` feature on
+//!   `riscv64`. Keccak-256 is the sponge of the RV64 Earthbender guest (`sha3::rv64`).
 //!
-//! - `cfg(binbender_carry_ops)`: the `binbender_carry_ops` feature on `riscv64`. The limb
+//! - `cfg(earthbender_carry_ops)`: the `earthbender_carry_ops` feature on `riscv64`. The limb
 //!   arithmetic of the 64-bit fields takes that machine's carry-flag instructions (`ADDS`,
 //!   `ADDC`, `SUBS`, `SUBC`: an add or a subtract with carry is one instruction) and the
 //!   routines built on them (`limb_carry`). Without it the same code is portable Rust, on
@@ -79,9 +79,9 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(keccak_delegation)");
     println!("cargo::rustc-check-cfg=cfg(emulated_keccak_delegation)");
     println!("cargo::rustc-check-cfg=cfg(blake_delegation)");
-    println!("cargo::rustc-check-cfg=cfg(binbender_guest)");
-    println!("cargo::rustc-check-cfg=cfg(binbender_keccak_delegation)");
-    println!("cargo::rustc-check-cfg=cfg(binbender_carry_ops)");
+    println!("cargo::rustc-check-cfg=cfg(earthbender_guest)");
+    println!("cargo::rustc-check-cfg=cfg(earthbender_keccak_delegation)");
+    println!("cargo::rustc-check-cfg=cfg(earthbender_carry_ops)");
     println!("cargo::rustc-check-cfg=cfg(secp256k1_field_4x64)");
     println!("cargo::rustc-check-cfg=cfg(secp256k1_weak_field)");
     println!("cargo::rustc-check-cfg=cfg(fp_lazy_reduction)");
@@ -107,17 +107,17 @@ fn main() {
     if feature("BLAKE_DELEGATION") {
         println!("cargo::rustc-cfg=blake_delegation");
     }
-    // The features of the RV64 machine of Binbender select nothing on another target, where
+    // The features of the RV64 machine of Earthbender select nothing on another target, where
     // `lib.rs` refuses them
     if arch == "riscv64" {
-        if feature("BINBENDER_GUEST") {
-            println!("cargo::rustc-cfg=binbender_guest");
+        if feature("EARTHBENDER_GUEST") {
+            println!("cargo::rustc-cfg=earthbender_guest");
         }
-        if feature("BINBENDER_KECCAK_DELEGATION") {
-            println!("cargo::rustc-cfg=binbender_keccak_delegation");
+        if feature("EARTHBENDER_KECCAK_DELEGATION") {
+            println!("cargo::rustc-cfg=earthbender_keccak_delegation");
         }
-        if feature("BINBENDER_CARRY_OPS") {
-            println!("cargo::rustc-cfg=binbender_carry_ops");
+        if feature("EARTHBENDER_CARRY_OPS") {
+            println!("cargo::rustc-cfg=earthbender_carry_ops");
         }
     }
     let pointer_width =

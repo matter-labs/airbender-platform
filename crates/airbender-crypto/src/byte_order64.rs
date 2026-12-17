@@ -5,15 +5,15 @@
 //! unaligned one, which such a target lowers to a byte loop.
 //!
 //! The reversal is [`bswap64`], and bytes at any address become a word with [`packh`], [`packw`]
-//! and [`pack`] ([`read_u32_le`], [`read_u64_be`], [`read_be_uint`] and their siblings). The RV64 machine of Binbender runs `rev8` in one cycle, but not
+//! and [`pack`] ([`read_u32_le`], [`read_u64_be`], [`read_be_uint`] and their siblings). The RV64 machine of Earthbender runs `rev8` in one cycle, but not
 //! all of Zbkb (the rotations by a register are missing), so `+zbkb` cannot be enabled
 //! target-wide and LLVM lowers `swap_bytes` to a shift-and-mask sequence there; `bswap64` emits
 //! `rev8` directly, as `bswap32` does for the RV32 guest.
 
-/// Reverses the bytes of one word. On the RV64 guest of Binbender this is a scoped Zbkb `rev8`.
+/// Reverses the bytes of one word. On the RV64 guest of Earthbender this is a scoped Zbkb `rev8`.
 #[inline(always)]
 pub fn bswap64(value: u64) -> u64 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         let result: u64;
         // SAFETY: `rev8` only reads the input register and writes the output register.
@@ -31,22 +31,22 @@ pub fn bswap64(value: u64) -> u64 {
         result
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         value.swap_bytes()
     }
 }
 
-/// Reverses the bytes of a 32-bit word: on the RV64 guest of Binbender a `rev8` of the register
+/// Reverses the bytes of a 32-bit word: on the RV64 guest of Earthbender a `rev8` of the register
 /// and a shift, as the machine has no 32-bit reversal.
 #[inline(always)]
 pub fn bswap32(value: u32) -> u32 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         (bswap64(u64::from(value)) >> 32) as u32
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         value.swap_bytes()
     }
@@ -56,7 +56,7 @@ pub fn bswap32(value: u32) -> u32 {
 /// operands and the result are passed at their own widths: the instruction reads the low bits
 /// of its operand registers only, so nothing is extended on the way in, and a result that goes
 /// into the next packing step is not extended either.
-#[cfg(binbender_guest)]
+#[cfg(earthbender_guest)]
 macro_rules! zbkb_pack {
     ($mnemonic:literal, $low:expr, $high:expr, $result:ty) => {{
         let result: $result;
@@ -79,63 +79,63 @@ macro_rules! zbkb_pack {
     }};
 }
 
-/// `low | high << 8`: two bytes as a halfword. On the RV64 guest of Binbender this is a scoped
+/// `low | high << 8`: two bytes as a halfword. On the RV64 guest of Earthbender this is a scoped
 /// Zbkb `packh`, one cycle where the shift and the OR are two.
 #[inline(always)]
 pub fn packh(low: u8, high: u8) -> u16 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         zbkb_pack!("packh", low, high, u16)
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u16::from(low) | u16::from(high) << 8
     }
 }
 
-/// `low | high << 16`: two halfwords as a 32-bit word. On the RV64 guest of Binbender this is a
+/// `low | high << 16`: two halfwords as a 32-bit word. On the RV64 guest of Earthbender this is a
 /// scoped Zbkb `packw` (which sign-extends its result to the register; the upper half is
 /// dropped here).
 #[inline(always)]
 pub fn packw(low: u16, high: u16) -> u32 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         zbkb_pack!("packw", low, high, u32)
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u32::from(low) | u32::from(high) << 16
     }
 }
 
-/// `low | high << 32`: two 32-bit words as a word. On the RV64 guest of Binbender this is a
+/// `low | high << 32`: two 32-bit words as a word. On the RV64 guest of Earthbender this is a
 /// scoped Zbkb `pack`.
 #[inline(always)]
 pub fn pack(low: u32, high: u32) -> u64 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         zbkb_pack!("pack", low, high, u64)
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u64::from(low) | u64::from(high) << 32
     }
 }
 
-/// The little-endian 32-bit word of four bytes at any address. On the RV64 guest of Binbender
+/// The little-endian 32-bit word of four bytes at any address. On the RV64 guest of Earthbender
 /// (no unaligned loads) it is four byte loads and three packing instructions, where the
 /// compiler's own lowering of `u32::from_le_bytes` is four loads, three shifts and three ORs.
 #[inline(always)]
 pub fn read_u32_le(bytes: &[u8; 4]) -> u32 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         packw(packh(bytes[0], bytes[1]), packh(bytes[2], bytes[3]))
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u32::from_le_bytes(*bytes)
     }
@@ -145,23 +145,23 @@ pub fn read_u32_le(bytes: &[u8; 4]) -> u32 {
 /// packed in the other order, so no reversal follows.
 #[inline(always)]
 pub fn read_u32_be(bytes: &[u8; 4]) -> u32 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         packw(packh(bytes[3], bytes[2]), packh(bytes[1], bytes[0]))
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u32::from_be_bytes(*bytes)
     }
 }
 
-/// The little-endian word of eight bytes at any address. On the RV64 guest of Binbender it is
+/// The little-endian word of eight bytes at any address. On the RV64 guest of Earthbender it is
 /// eight byte loads and seven packing instructions (15 cycles), where the compiler's own
 /// lowering of `u64::from_le_bytes` is 22.
 #[inline(always)]
 pub fn read_u64_le(bytes: &[u8; 8]) -> u64 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         pack(
             packw(packh(bytes[0], bytes[1]), packh(bytes[2], bytes[3])),
@@ -169,7 +169,7 @@ pub fn read_u64_le(bytes: &[u8; 8]) -> u64 {
         )
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u64::from_le_bytes(*bytes)
     }
@@ -179,7 +179,7 @@ pub fn read_u64_le(bytes: &[u8; 8]) -> u64 {
 /// the other order.
 #[inline(always)]
 pub fn read_u64_be(bytes: &[u8; 8]) -> u64 {
-    #[cfg(binbender_guest)]
+    #[cfg(earthbender_guest)]
     {
         pack(
             packw(packh(bytes[7], bytes[6]), packh(bytes[5], bytes[4])),
@@ -187,7 +187,7 @@ pub fn read_u64_be(bytes: &[u8; 8]) -> u64 {
         )
     }
 
-    #[cfg(not(binbender_guest))]
+    #[cfg(not(earthbender_guest))]
     {
         u64::from_be_bytes(*bytes)
     }
@@ -274,7 +274,7 @@ unsafe fn read_le_bytes_aligned(ptr: *const u8, at: usize, len: usize) -> u64 {
 /// addresses. No path reads outside `[src, src + N)`, and every path writes whole words.
 ///
 /// The reversal is [`bswap64`]: one `rev8` on the RV64
-/// Binbender guest has (target-wide, so no scoped instruction is needed there).
+/// Earthbender guest has (target-wide, so no scoped instruction is needed there).
 ///
 /// # Safety
 /// `N` must be in `1..=32`. `src` must point to `N` readable bytes. `dst` must be 8-aligned

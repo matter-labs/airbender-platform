@@ -106,12 +106,12 @@ fn slope_of_sum(
 // Inline the point operations into the witnessed loop to share one register
 // frame. Keep the other multiplication and table setup on shared functions.
 /// `r = 2 r`
-#[cfg_attr(binbender_carry_ops, inline(never))]
+#[cfg_attr(earthbender_carry_ops, inline(never))]
 pub(super) fn double<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
     double_step(r, hooks);
 }
 
-#[cfg_attr(binbender_carry_ops, inline(always))]
+#[cfg_attr(earthbender_carry_ops, inline(always))]
 fn double_step<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
     if r.infinity {
         return;
@@ -135,7 +135,7 @@ fn double_step<H: Secp256k1Hooks>(r: &mut Affine, hooks: &mut H) {
 }
 
 /// `r = r + p`, or `r - p` if `negate`, for the point `p = (x, y)`
-#[cfg_attr(binbender_carry_ops, inline(never))]
+#[cfg_attr(earthbender_carry_ops, inline(never))]
 pub(super) fn add<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,
@@ -146,7 +146,7 @@ pub(super) fn add<H: Secp256k1Hooks>(
     add_step(r, x, y, negate, hooks);
 }
 
-#[cfg_attr(binbender_carry_ops, inline(always))]
+#[cfg_attr(earthbender_carry_ops, inline(always))]
 fn add_step<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,
@@ -179,7 +179,7 @@ fn add_step<H: Secp256k1Hooks>(
 /// `r = 2 r + p`, or `2 r - p` if `negate`, for the point `p = (x, y)`: `(r + p) + r` without the
 /// `y` coordinate of `r + p` (see the documentation of the parent module). The cases it does
 /// not cover (`p` is `r` or `-r`, or `r + p` is `r` or `-r`) are a doubling and an addition.
-#[cfg_attr(binbender_carry_ops, inline(never))]
+#[cfg_attr(earthbender_carry_ops, inline(never))]
 pub(super) fn double_and_add<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,
@@ -190,7 +190,7 @@ pub(super) fn double_and_add<H: Secp256k1Hooks>(
     double_and_add_step(r, x, y, negate, hooks);
 }
 
-#[cfg_attr(binbender_carry_ops, inline(always))]
+#[cfg_attr(earthbender_carry_ops, inline(always))]
 fn double_and_add_step<H: Secp256k1Hooks>(
     r: &mut Affine,
     x: &FieldElement,

@@ -122,7 +122,7 @@ pub(crate) mod wide {
     use super::Wide;
 
     /// Four 64-bit limbs, with the multiplications and the carries of the machine: for the
-    /// builds without the bigint delegation (64-bit hosts, the RV64 Binbender guest)
+    /// builds without the bigint delegation (64-bit hosts, the RV64 Earthbender guest)
     #[cfg(any(not(bigint_delegation), test))]
     #[derive(Clone, Copy)]
     pub(crate) struct Plain([u64; 4]);

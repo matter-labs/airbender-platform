@@ -1,6 +1,6 @@
 //! Limb arithmetic with a carry flag.
 //!
-//! With `cfg(binbender_carry_ops)` (the RV64 machine of Binbender) a limb of a sum or of a
+//! With `cfg(earthbender_carry_ops)` (the RV64 machine of Earthbender) a limb of a sum or of a
 //! difference is one instruction: `ADDS` and `SUBS` start a chain and set the flag, `ADDC` and
 //! `SUBC` continue it (custom-1, `funct3 = 2`, `funct7 = 0..=3`). Each asm block starts a fresh
 //! flag chain and consumes every flag it needs within that block.
@@ -10,19 +10,19 @@
 //!
 //! Public for now, for the `U256` of zksync-os, which is built on the same instructions: the
 //! chains [`add`], [`sub`], [`wrapping_add`], [`wrapping_sub`] and the four-limb product
-//! [`bp_limb_product4`] (with `cfg(binbender_carry_ops)` only). The rest is the crate's own.
+//! [`bp_limb_product4`] (with `cfg(earthbender_carry_ops)` only). The rest is the crate's own.
 
 // which functions have callers depends on the fields of the build
 #![allow(dead_code)]
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn product(a: u64, b: u64) -> (u64, u64) {
     let n = u128::from(a) * u128::from(b);
     (n as u64, (n >> 64) as u64)
 }
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn mac_one(a: u64, b: u64, c: u64) -> (u64, u64) {
     let (mut lo, mut hi) = product(a, b);
@@ -38,7 +38,7 @@ pub(crate) fn mac_one(a: u64, b: u64, c: u64) -> (u64, u64) {
     (lo, hi)
 }
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let (mut lo, mut hi) = product(a, b);
@@ -62,7 +62,7 @@ pub(crate) fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
 // The sum goes to registers of its own: an operand that the caller still needs (the sum under
 // a trial subtraction of the modulus) is not copied first. A chain whose carry the caller knows
 // leaves the flag unread, and the next chain overwrites it.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 macro_rules! limb_chain {
     (@asm $a:ident, $b:ident, $out:ident, $start:literal, $next:literal,
      [$($template:tt)*] [$($operand:tt)*]; $(($s:ident, $x:ident, $y:ident, $i:literal)),+) => {
@@ -91,7 +91,7 @@ macro_rules! limb_chain {
 
 /// The low limbs of the difference and the borrow as a mask. SUBC from
 /// zero gives all ones on a borrow and zero otherwise.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn sub_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     let mut out = [0; 4];
@@ -103,7 +103,7 @@ pub(crate) fn sub_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
 }
 
 /// The low limbs of the sum and the carry as a mask.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     let mut out = [0; 4];
@@ -114,14 +114,14 @@ pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     (out, mask)
 }
 
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 pub(crate) fn sub_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     let (r, borrow) = sub(a, b);
     (r, (borrow as u64).wrapping_neg())
 }
 
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 pub(crate) fn add_mask(a: [u64; 4], b: &[u64; 4]) -> ([u64; 4], u64) {
     let (r, carry) = add(a, b);
@@ -149,7 +149,7 @@ macro_rules! chain_fn {
         $(#[$doc])*
         #[inline(always)]
         pub fn $name<const N: usize>(a: [u64; N], b: &[u64; N]) -> ([u64; N], bool) {
-            #[cfg(binbender_carry_ops)]
+            #[cfg(earthbender_carry_ops)]
             {
                 let mut out = [0u64; N];
                 match N {
@@ -174,7 +174,7 @@ macro_rules! chain_fn {
         $(#[$exact_doc])*
         #[inline(always)]
         pub fn $exact<const N: usize>(a: [u64; N], b: &[u64; N]) -> [u64; N] {
-            #[cfg(binbender_carry_ops)]
+            #[cfg(earthbender_carry_ops)]
             {
                 let mut out = [0u64; N];
                 match N {
@@ -200,7 +200,7 @@ macro_rules! chain_fn {
         $(#[$wrapping_doc])*
         #[inline(always)]
         pub fn $wrapping<const N: usize>(a: [u64; N], b: &[u64; N]) -> [u64; N] {
-            #[cfg(binbender_carry_ops)]
+            #[cfg(earthbender_carry_ops)]
             {
                 let mut out = [0u64; N];
                 match N {
@@ -256,7 +256,7 @@ pub(crate) fn sub_with_borrow<const N: usize>(
     b: &[u64; N],
     borrow: bool,
 ) -> ([u64; N], bool) {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     if N == 4 {
         let mut out = [0u64; N];
         let mut flag = u64::from(borrow);
@@ -295,7 +295,7 @@ pub(crate) fn sub_with_borrow<const N: usize>(
 /// borrowed, brought back by the modulus): the flag is not read
 #[inline(always)]
 pub(crate) fn add_wrapping<const N: usize>(a: [u64; N], b: &[u64; N]) -> [u64; N] {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     {
         let mut out = [0u64; N];
         match N {
@@ -322,7 +322,7 @@ pub(crate) fn add_wrapping<const N: usize>(a: [u64; N], b: &[u64; N]) -> [u64; N
 // sum, the store), as the compiler has it for values that live in memory anyway. `flag` reads
 // the carry out as [`limb_chain`] does; without it the block ends with the flag unread, which
 // the next chain overwrites.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 macro_rules! memory_chain {
     (@limb $op:literal, $offset:literal) => {
         concat!(
@@ -389,7 +389,7 @@ unsafe fn portable_wide_chain(
 /// the same place.
 #[inline(always)]
 pub(crate) unsafe fn add_wide<const N: usize>(a: *mut u64, b: *const u64) {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     match N {
         4 => return memory_chain!(a, b, "0", "1"; "8", "16", "24", "32", "40", "48", "56"),
         6 => {
@@ -409,7 +409,7 @@ pub(crate) unsafe fn add_wide<const N: usize>(a: *mut u64, b: *const u64) {
 /// As [`add_wide`].
 #[inline(always)]
 pub(crate) unsafe fn sub_wide<const N: usize>(a: *mut u64, b: *const u64) -> bool {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     match N {
         // SUBS/SUBC leave the flag set when there was no borrow
         4 => return !memory_chain!(flag a, b, "2", "3"; "8", "16", "24", "32", "40", "48", "56"),
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sub_wide<const N: usize>(a: *mut u64, b: *const u64) -> boo
 /// As [`add_wide`].
 #[inline(always)]
 pub(crate) unsafe fn sub_wide_exact<const N: usize>(a: *mut u64, b: *const u64) {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     match N {
         4 => return memory_chain!(a, b, "2", "3"; "8", "16", "24", "32", "40", "48", "56"),
         6 => {
@@ -443,10 +443,10 @@ pub(crate) unsafe fn sub_wide_exact<const N: usize>(a: *mut u64, b: *const u64) 
     debug_assert!(!borrow);
 }
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 core::arch::global_asm!(include_str!("limb_product.S"));
 
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 unsafe extern "C" {
     /// `a b` for four limbs each, the eight limbs of the product written to `dst`, least
     /// significant first.

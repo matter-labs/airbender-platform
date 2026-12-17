@@ -20,7 +20,7 @@ pub(crate) trait CopyAssign: Copy {
     fn copy_assign(&mut self, src: &Self);
     /// `self *= rhs` by the cheapest product the field has in place: its own `*=`, or with
     /// `cfg(fp_lazy_reduction)` the inline product of `lazy_fp` on the limbs of a base field
-    /// element (about a sixth cheaper than the call of arkworks' on the RV64 Binbender guest) and
+    /// element (about a sixth cheaper than the call of arkworks' on the RV64 Earthbender guest) and
     /// the lazily reduced product of an `Fp2` element
     #[inline(always)]
     fn mul_assign_inline(&mut self, rhs: &Self)
@@ -39,7 +39,7 @@ pub(crate) trait CopyAssign: Copy {
         *self -= rhs;
     }
 
-    /// `self += rhs`: the field's own `+=`, or with `cfg(binbender_carry_ops)` the carry chain
+    /// `self += rhs`: the field's own `+=`, or with `cfg(earthbender_carry_ops)` the carry chain
     /// of `lazy_fp` on the limbs of a base field element (arkworks' sum is a chain of
     /// double-width additions and a limb-wise compare there)
     #[inline(always)]
@@ -154,19 +154,19 @@ impl<T: ark_ff::MontConfig<N>, const N: usize> CopyAssign
         crate::lazy_fp::towers::fp_sub_assign(self, rhs);
     }
 
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     #[inline(always)]
     fn add_assign_inline(&mut self, rhs: &Self) {
         crate::lazy_fp::towers::fp_add_assign(self, rhs);
     }
 
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     #[inline(always)]
     fn double_in_place_inline(&mut self) {
         crate::lazy_fp::towers::fp_double_in_place(self);
     }
 
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     #[inline(always)]
     fn neg_in_place_inline(&mut self) {
         crate::lazy_fp::towers::fp_neg_in_place(self);
@@ -323,7 +323,7 @@ pub(crate) trait MulByXi: Fp6Config {
 // bn254 keeps the `Fp6` products on reduced `Fp2` products (reduced lazily themselves, see
 // `NonresidueMinusOne`): with `ξ = 9 + u` the sums of an `Fp6` product taken on double-width
 // values cost more than the 6 reductions they save (7,875 against 6,922 cycles per product on
-// the RV64 Binbender guest, which has no carry flag).
+// the RV64 Earthbender guest, which has no carry flag).
 impl MulByXi for crate::bn254::fields::Fq6Config {
     /// `ξ = 9 + u`: `(9 c0 - c1) + (9 c1 + c0) u`
     #[inline(always)]

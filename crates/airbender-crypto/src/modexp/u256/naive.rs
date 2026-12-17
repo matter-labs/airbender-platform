@@ -1,6 +1,6 @@
 //! The `U256` without the bigint delegation: four `u64` limbs, low first, and straight-line
-//! carry chains. They are those of [`crate::limb_carry`]: with `cfg(binbender_carry_ops)` (the
-//! RV64 Binbender guest) a sum or a difference is a flag chain, one instruction a limb, and a
+//! carry chains. They are those of [`crate::limb_carry`]: with `cfg(earthbender_carry_ops)` (the
+//! RV64 Earthbender guest) a sum or a difference is a flag chain, one instruction a limb, and a
 //! product or a square is the four-limb kernel; elsewhere a limb product is a `mul` and a
 //! `mulhu` (or one wide product), and a carry a comparison.
 
@@ -64,7 +64,7 @@ impl PartialOrd for U256 {
 }
 
 /// `(low, high)` of `a * b + c + d`, which fits two limbs
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
     let t = u128::from(a) * u128::from(b) + u128::from(c) + u128::from(d);
@@ -72,7 +72,7 @@ fn mac(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
 }
 
 /// The eight limbs of `a * b`, by the four-limb kernel. `a` and `b` may be the same place.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
     let mut out = MaybeUninit::<[u64; 8]>::uninit();
@@ -86,14 +86,14 @@ fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
 
 /// The eight limbs of `a * a`: the kernel's product, which costs less than the ten limb products
 /// of a square with their doubling
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 fn widening_square(a: &[u64; 4]) -> [u64; 8] {
     widening_mul(a, a)
 }
 
 /// The eight limbs of `a * b`: four rows of four limb products
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
     let mut out = [0u64; 8];
@@ -109,7 +109,7 @@ fn widening_mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
 
 /// The eight limbs of `a * a`: the six products `a_i a_j` (`i < j`) once and doubled, and the
 /// four squares
-#[cfg(not(binbender_carry_ops))]
+#[cfg(not(earthbender_carry_ops))]
 #[inline(always)]
 fn widening_square(a: &[u64; 4]) -> [u64; 8] {
     let mut out = [0u64; 8];

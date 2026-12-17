@@ -154,12 +154,12 @@ impl<F: Field + CopyAssign> Point<F> {
     }
 
     /// `self = 2 self`
-    #[cfg_attr(binbender_carry_ops, inline(never))]
+    #[cfg_attr(earthbender_carry_ops, inline(never))]
     fn double<D: Divider<F>>(&mut self, divider: &mut D) {
         self.double_step(divider);
     }
 
-    #[cfg_attr(binbender_carry_ops, inline(always))]
+    #[cfg_attr(earthbender_carry_ops, inline(always))]
     fn double_step<D: Divider<F>>(&mut self, divider: &mut D) {
         if self.infinity {
             return;
@@ -207,12 +207,12 @@ impl<F: Field + CopyAssign> Point<F> {
     }
 
     /// `self = self + p`
-    #[cfg_attr(binbender_carry_ops, inline(never))]
+    #[cfg_attr(earthbender_carry_ops, inline(never))]
     fn add<D: Divider<F>>(&mut self, p: Addend<F>, divider: &mut D) {
         self.add_step(p, divider);
     }
 
-    #[cfg_attr(binbender_carry_ops, inline(always))]
+    #[cfg_attr(earthbender_carry_ops, inline(always))]
     fn add_step<D: Divider<F>>(&mut self, p: Addend<F>, divider: &mut D) {
         if self.infinity {
             self.set(p);
@@ -237,12 +237,12 @@ impl<F: Field + CopyAssign> Point<F> {
     /// `self = 2 self + p`: `(self + p) + self` without the `y` coordinate of `self + p` (see
     /// the module documentation). The cases it does not cover (`p` is `self` or `-self`, or
     /// `self + p` is `self` or `-self`) are a doubling and an addition.
-    #[cfg_attr(binbender_carry_ops, inline(never))]
+    #[cfg_attr(earthbender_carry_ops, inline(never))]
     fn double_and_add<D: Divider<F>>(&mut self, p: Addend<F>, divider: &mut D) {
         self.double_and_add_step(p, divider);
     }
 
-    #[cfg_attr(binbender_carry_ops, inline(always))]
+    #[cfg_attr(earthbender_carry_ops, inline(always))]
     fn double_and_add_step<D: Divider<F>>(&mut self, p: Addend<F>, divider: &mut D) {
         if self.infinity {
             self.set(p);

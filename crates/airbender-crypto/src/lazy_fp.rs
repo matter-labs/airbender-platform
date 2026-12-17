@@ -104,7 +104,7 @@ pub(crate) fn sub_mod<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Param
 }
 
 /// `a + b mod p`, canonical, for canonical operands
-#[cfg(any(binbender_carry_ops, feature = "randomized_field_arithmetic", test))]
+#[cfg(any(earthbender_carry_ops, feature = "randomized_field_arithmetic", test))]
 #[inline(always)]
 pub(crate) fn add_mod<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
     // below `2 p < R`
@@ -118,7 +118,7 @@ pub(crate) fn add_mod<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Param
 }
 
 /// `-a mod p`, canonical, for a canonical operand
-#[cfg(any(binbender_carry_ops, test))]
+#[cfg(any(earthbender_carry_ops, test))]
 #[inline(always)]
 pub(crate) fn neg_mod<const N: usize>(a: &[u64; N], params: &Params<N>) -> [u64; N] {
     let mut any = 0;
@@ -157,7 +157,7 @@ impl<const N: usize> Wide<N> {
         a: &[u64; N],
         b: &[u64; N],
     ) -> &'a mut Self {
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 4 {
             let b = b.first_chunk::<4>().unwrap();
             let (l0, t) = product_step::<true>([0; 4], a[0], b);
@@ -172,7 +172,7 @@ impl<const N: usize> Wide<N> {
             out.hi.copy_from_slice(&t);
             return dst.write(out);
         }
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 6 {
             let product = crate::limb_carry::bp_limb_product6;
             // SAFETY: Wide is two contiguous N-limb arrays. The matching
@@ -214,7 +214,7 @@ impl<const N: usize> Wide<N> {
     /// `self -= other` modulo `R²`: returns whether it borrowed
     #[inline(always)]
     fn sub(&mut self, other: &Self) -> bool {
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 4 {
             let (lo, borrow) = crate::limb_carry::sub(self.lo, &other.lo);
             let (hi, borrow) = crate::limb_carry::sub_with_borrow(self.hi, &other.hi, borrow);
@@ -234,7 +234,7 @@ impl<const N: usize> Wide<N> {
     /// `self -= other` as integers, for `self >= other`
     #[inline(always)]
     fn sub_exact(&mut self, other: &Self) {
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 4 {
             let (lo, borrow) = crate::limb_carry::sub(self.lo, &other.lo);
             let (hi, _) = crate::limb_carry::sub_with_borrow(self.hi, &other.hi, borrow);
@@ -289,7 +289,7 @@ impl<const N: usize> Wide<N> {
     #[inline(always)]
     pub(crate) fn reduce_in_place(&mut self, params: &Params<N>) -> [u64; N] {
         let p = &params.p;
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 4 {
             // Reduce the low half alone. Each step takes t < R to
             // (t + m*p)/B < R. After four steps (lo + M*p)/R <= p,
@@ -305,7 +305,7 @@ impl<const N: usize> Wide<N> {
             let (reduced, borrow) = crate::limb_carry::sub(sum, p);
             return if borrow { sum } else { reduced };
         }
-        #[cfg(binbender_carry_ops)]
+        #[cfg(earthbender_carry_ops)]
         if N == 6 {
             let reduce = crate::limb_carry::bp_limb_reduce6;
             // SAFETY: this exclusive pointer spans both N-limb arrays of
@@ -345,7 +345,7 @@ impl<const N: usize> Wide<N> {
 }
 
 /// t + a*b in five limbs. Even with full-width inputs this is below B^5.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 fn product_step<const FIRST: bool>(t: [u64; 4], a: u64, b: &[u64; 4]) -> (u64, [u64; 4]) {
     let [t0, mut t1, mut t2, mut t3, mut t4] = if FIRST {
@@ -417,7 +417,7 @@ fn product_step<const FIRST: bool>(t: [u64; 4], a: u64, b: &[u64; 4]) -> (u64, [
 
 /// Cancel the low limb of v = lo + B*hi, returning (v + m*p)/B.
 /// The caller ensures v + m*p < B^5.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 fn reduce_step(t0: u64, hi: [u64; 4], p: &[u64; 4], inv: u64) -> [u64; 4] {
     let [mut t1, mut t2, mut t3, mut t4] = hi;
@@ -456,7 +456,7 @@ fn reduce_step(t0: u64, hi: [u64; 4], p: &[u64; 4], inv: u64) -> [u64; 4] {
 
 /// One integrated Montgomery row. With B = 2^64, t < b+p and b < 2p,
 /// t + a*b + m*p < B*(b+p) < B^5. Cancellation drops the low limb.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 fn montgomery_step<const FIRST: bool>(
     t: [u64; 4],
@@ -472,7 +472,7 @@ fn montgomery_step<const FIRST: bool>(
 /// `a b / R mod p`, canonical, for operands below `2 p`: the Montgomery product
 #[inline(always)]
 pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>) -> [u64; N] {
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     if N == 4 {
         let factor = b.first_chunk::<4>().unwrap();
         let modulus = params.p.first_chunk::<4>().unwrap();
@@ -486,7 +486,7 @@ pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>
         let (reduced, borrow) = crate::limb_carry::sub(out, &params.p);
         return if borrow { out } else { reduced };
     }
-    #[cfg(binbender_carry_ops)]
+    #[cfg(earthbender_carry_ops)]
     if N == 6 {
         let product = crate::limb_carry::bp_limb_montgomery6;
         let mut out = MaybeUninit::<[u64; N]>::uninit();
@@ -509,7 +509,7 @@ pub(crate) fn mul<const N: usize>(a: &[u64; N], b: &[u64; N], params: &Params<N>
 }
 
 /// Canonical six-limb Montgomery product of canonical inputs.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn mul_assign6(a: &mut [u64; 6], b: &[u64; 6], params: &Params<6>) {
     let dst = a.as_mut_ptr();
@@ -531,7 +531,7 @@ pub(crate) fn mul_assign6(a: &mut [u64; 6], b: &[u64; 6], params: &Params<6>) {
 }
 
 /// Canonical Montgomery square of an operand below p.
-#[cfg(binbender_carry_ops)]
+#[cfg(earthbender_carry_ops)]
 #[inline(always)]
 pub(crate) fn square6(a: &[u64; 6], params: &Params<6>) -> [u64; 6] {
     let mut wide = MaybeUninit::<Wide<6>>::uninit();
@@ -916,7 +916,7 @@ pub(crate) mod towers {
     }
 
     /// `a += b`
-    #[cfg(any(binbender_carry_ops, test))]
+    #[cfg(any(earthbender_carry_ops, test))]
     #[inline(always)]
     pub(crate) fn fp_add_assign<T: MontConfig<N>, const N: usize>(
         a: &mut Fp<MontBackend<T, N>, N>,
@@ -926,7 +926,7 @@ pub(crate) mod towers {
     }
 
     /// `a = 2 a`
-    #[cfg(any(binbender_carry_ops, test))]
+    #[cfg(any(earthbender_carry_ops, test))]
     #[inline(always)]
     pub(crate) fn fp_double_in_place<T: MontConfig<N>, const N: usize>(
         a: &mut Fp<MontBackend<T, N>, N>,
@@ -935,7 +935,7 @@ pub(crate) mod towers {
     }
 
     /// `a = -a`
-    #[cfg(any(binbender_carry_ops, test))]
+    #[cfg(any(earthbender_carry_ops, test))]
     #[inline(always)]
     pub(crate) fn fp_neg_in_place<T: MontConfig<N>, const N: usize>(
         a: &mut Fp<MontBackend<T, N>, N>,

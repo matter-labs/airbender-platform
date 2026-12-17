@@ -1,6 +1,6 @@
 //! The 256-bit values of the single-digit path, one arithmetic for each kind of target: over the
 //! bigint delegation with `cfg(bigint_delegation)` (RV32, and the hosts that emulate it), four
-//! plain `u64` limbs without it (the RV64 Binbender guest and the hosts). Both have the same
+//! plain `u64` limbs without it (the RV64 Earthbender guest and the hosts). Both have the same
 //! interface, and ModExp asks the same hints on either. Tests check the plain one against `ruint`,
 //! and with `bigint_delegation` compare the two.
 
