@@ -31,6 +31,10 @@ pub(super) fn mul_high(a: &mut U256, b: &U256) {
 
 #[inline(always)]
 pub(super) fn eq(a: &U256, b: &U256) -> u32 {
+    // The delegation cannot take one address as both operands: such a call has no proof.
+    if core::ptr::eq(a, b) {
+        return 1;
+    }
     let a = a as *const _ as *mut _;
     bigint_op_delegation(a, b, BigIntOps::Eq)
 }
