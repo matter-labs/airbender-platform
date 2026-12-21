@@ -7,6 +7,9 @@
 
 use core::mem::MaybeUninit;
 
+#[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+pub(in crate::secp256k1) mod batch;
+
 use crate::secp256k1::{
     context::{ECMultContext, ECMULT_TABLE_SIZE_A, WINDOW_A, WINDOW_G},
     field::FieldElement,
@@ -398,6 +401,9 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
         y: FieldElement::ZERO,
         infinity: true,
     };
+    // Off the guest, record the steps and prepare their quotients with one inversion.
+    #[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+    let mut steps = alloc::vec::Vec::with_capacity(2 * DIGITS);
     for bit in (0..schedule.bits).rev() {
         // the first addition after a doubling goes together with it
         let mut doubled = false;
@@ -433,17 +439,38 @@ pub(in crate::secp256k1) fn ecmult_affine_4d<H: Secp256k1Hooks>(
                     (x, y, negate)
                 };
                 if doubled {
+                    #[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+                    steps.push(batch::Step::Add(*x, *y, negate));
+                    #[cfg(not(all(target_os = "linux", feature = "oracle_implementations")))]
                     add_step(&mut r, x, y, negate, hooks);
                 } else {
+                    #[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+                    steps.push(batch::Step::DoubleAndAdd(*x, *y, negate));
+                    #[cfg(not(all(target_os = "linux", feature = "oracle_implementations")))]
                     double_and_add_step(&mut r, x, y, negate, hooks);
                     doubled = true;
                 }
             }
         }
         if !doubled {
+            #[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+            steps.push(batch::Step::Double);
+            #[cfg(not(all(target_os = "linux", feature = "oracle_implementations")))]
             double_step(&mut r, hooks);
         }
     }
+    #[cfg(all(target_os = "linux", feature = "oracle_implementations"))]
+    batch::with_quotients(&steps, || {
+        for step in &steps {
+            match step {
+                batch::Step::Add(x, y, negate) => add_step(&mut r, x, y, *negate, hooks),
+                batch::Step::DoubleAndAdd(x, y, negate) => {
+                    double_and_add_step(&mut r, x, y, *negate, hooks)
+                }
+                batch::Step::Double => double_step(&mut r, hooks),
+            }
+        }
+    });
 
     // by its fields: as a whole it is one word too long to be copied without a call
     Affine {

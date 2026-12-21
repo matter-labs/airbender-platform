@@ -51,6 +51,14 @@ pub unsafe fn base_field_division(operand: &Operand) -> FieldElement {
     // SAFETY: the caller's obligation
     let [numerator, denominator]: [FieldElement; 2] = unsafe { operand.secp256k1_elements() };
     assert!(!denominator.is_zero());
+    #[cfg(all(
+        target_os = "linux",
+        feature = "oracle_implementations",
+        secp256k1_field_4x64
+    ))]
+    if let Some(q) = super::recover_affine::batch::take(&numerator, &denominator) {
+        return q;
+    }
     let mut quotient = denominator;
     quotient.invert_in_place();
     quotient.mul_in_place(&numerator);

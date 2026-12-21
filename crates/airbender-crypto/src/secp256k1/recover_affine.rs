@@ -49,6 +49,12 @@ fn write_copy<'a>(
 mod in_place;
 #[cfg(secp256k1_field_4x64)]
 mod in_registers;
+#[cfg(all(
+    target_os = "linux",
+    feature = "oracle_implementations",
+    secp256k1_field_4x64
+))]
+pub(super) use in_registers::batch;
 
 #[cfg(all(test, feature = "secp256k1-static-context", not(secp256k1_field_4x64)))]
 use in_place::set;
